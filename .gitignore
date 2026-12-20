@@ -1,0 +1,34 @@
+# OS / editors
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+
+# Java / Maven
+target/
+*.class
+*.log
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# Model training data and outputs (too big for git)
+detection/datasets/
+detection/runs/
+*.pt
+*.onnx
+
+# Android
+app/**/build/
+app/.gradle/
+app/local.properties
+
+# Secrets: never commit these
+.env
+*.key
+google-services.json
