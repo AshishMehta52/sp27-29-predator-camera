@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Predator Camera</title>
+  <meta name="description" content="Live detections from the predator-detection camera.">
+
+  <!-- Home screen install (iPhone/iPad and Android) -->
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Predator Cam">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="theme-color" content="#173f2a">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="icon" type="image/png" href="icon-192.png">
+  <link rel="manifest" href="manifest.json">
+
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f3f1ea;
+      --card: #ffffff;
+      --text: #1d2420;
+      --muted: #6b726c;
+      --faint: #9aa19b;
+      --line: rgba(20, 30, 24, 0.08);
+      --shadow: 0 1px 2px rgba(20, 30, 24, 0.05), 0 6px 20px rgba(20, 30, 24, 0.06);
+      --danger: #d03a2f;
+      --danger-soft: #fcebe9;
+      --safe: #2c7a4b;
+      --safe-soft: #e5f2ea;
+      --head-1: #1f5136;
+      --head-2: #122d1f;
+      --radius: 16px;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0e1310;
+        --card: #161d19;
+        --text: #e7ece8;
+        --muted: #9aa49d;
+        --faint: #6d776f;
+        --line: rgba(255, 255, 255, 0.07);
+        --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.25);
+        --danger: #ff6f61;
+        --danger-soft: rgba(255, 111, 97, 0.13);
+        --safe: #5fc58a;
+        --safe-soft: rgba(95, 197, 138, 0.13);
+        --head-1: #1a4430;
+        --head-2: #0d2116;
+      }
+    }
+    * { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--text);
+      font: 15px/1.45 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    svg { flex: none; }
+    .wrap { max-width: 680px; margin: 0 auto; }
+
+    /* Header */
+    header {
+      background: linear-gradient(160deg, var(--head-1), var(--head-2));
+      color: #fff;
+      padding: calc(18px + env(safe-area-inset-top)) calc(18px + env(safe-area-inset-right)) 52px calc(18px + env(safe-area-inset-left));
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo {
+      width: 40px; height: 40px;
+      display: grid; place-items: center;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.12);
+      box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    }
+    .brand-text { flex: 1; min-width: 0; }
+    h1 { margin: 0; font-size: 1.2rem; font-weight: 700; letter-spacing: -0.01em; }
+    #updated { margin: 1px 0 0; font-size: 0.78rem; color: rgba(255, 255, 255, 0.65); font-variant-numeric: tabular-nums; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 7px;
+      padding: 6px 11px;
+      border-radius: 999px;
+      font-size: 0.78rem; font-weight: 600;
+      background: rgba(255, 255, 255, 0.12);
+      white-space: nowrap;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #9ca3a0; }
+    .pill.live .dot { background: #6ee7a0; box-shadow: 0 0 0 0 rgba(110, 231, 160, 0.6); animation: pulse 2s infinite; }
+    .pill.down .dot { background: #ff8a80; }
+    @keyframes pulse {
+      0% { box-shadow: 0 0 0 0 rgba(110, 231, 160, 0.55); }
+      70% { box-shadow: 0 0 0 8px rgba(110, 231, 160, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(110, 231, 160, 0); }
+    }
+
+    main {
+      padding: 0 calc(14px + env(safe-area-inset-right)) calc(32px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left));
+    }
+
+    /* Summary tiles overlap the header a little */
+    .stats {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin-top: -36px;
+      position: relative;
+    }
+    .stat {
+      background: var(--card);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 12px 12px 11px;
+      min-width: 0;
+    }
+    .stat .num {
+      display: block;
+      font-size: 1.45rem; font-weight: 700; line-height: 1.1;
+      letter-spacing: -0.02em;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .stat .num.small { font-size: 1.05rem; line-height: 1.55; }
+    .stat .lbl { display: block; margin-top: 3px; font-size: 0.72rem; color: var(--muted); font-weight: 500; }
+    .stat.alert .num { color: var(--danger); }
+
+    /* Offline banner */
+    #offline {
+      display: none;
+      align-items: flex-start; gap: 10px;
+      margin-top: 14px;
+      padding: 12px 14px;
+      border-radius: 14px;
+      background: var(--danger-soft);
+      color: var(--danger);
+    }
+    #offline.show { display: flex; }
+    #offline strong { display: block; font-size: 0.92rem; }
+    #offline span { display: block; font-size: 0.8rem; color: var(--muted); }
+
+    /* Feed */
+    .day {
+      margin: 22px 4px 10px;
+      font-size: 0.75rem; font-weight: 700;
+      text-transform: uppercase; letter-spacing: 0.08em;
+      color: var(--faint);
+    }
+    .card {
+      --accent: var(--safe);
+      --accent-soft: var(--safe-soft);
+      position: relative;
+      overflow: hidden;
+      background: var(--card);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      margin-bottom: 12px;
+    }
+    .card::before {
+      content: "";
+      position: absolute; left: 0; top: 0; bottom: 0;
+      width: 4px;
+      background: var(--accent);
+      z-index: 1;
+    }
+    .card.coyote { --accent: var(--danger); --accent-soft: var(--danger-soft); }
+    .card.fresh { animation: arrive 0.6s ease-out; }
+    @keyframes arrive {
+      from { opacity: 0; transform: translateY(-8px); }
+      to { opacity: 1; transform: none; }
+    }
+    .snap { display: block; width: 100%; height: auto; max-height: min(360px, 62vw); object-fit: cover; background: var(--line); }
+    .body { padding: 14px 16px 15px 18px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 10px 4px 8px;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      color: var(--accent);
+      font-size: 0.78rem; font-weight: 700;
+      text-transform: capitalize;
+    }
+    .ago { font-size: 0.8rem; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .desc { margin: 10px 0 12px; font-size: 1rem; font-weight: 600; line-height: 1.4; letter-spacing: -0.005em; }
+    .card.coyote .desc { color: var(--danger); }
+    .facts {
+      display: grid;
+      grid-template-columns: auto auto 1fr;
+      gap: 12px;
+      padding-top: 12px;
+      border-top: 1px solid var(--line);
+      font-size: 0.82rem;
+    }
+    .fact .k { display: block; color: var(--faint); font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+    .fact .v { display: block; margin-top: 2px; font-weight: 600; font-variant-numeric: tabular-nums; }
+    .fact.conf { min-width: 0; }
+    .meter { display: block; height: 5px; margin-top: 6px; border-radius: 999px; background: var(--line); overflow: hidden; }
+    .meter i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+    .deterrent {
+      display: inline-flex; align-items: center; gap: 6px;
+      margin-top: 12px;
+      font-size: 0.78rem; font-weight: 600;
+      color: var(--muted);
+    }
+
+    .empty { text-align: center; color: var(--muted); padding: 56px 20px; }
+    .empty svg { color: var(--faint); }
+    .empty strong { display: block; margin-top: 12px; color: var(--text); font-size: 1rem; }
+
+    @media (min-width: 560px) {
+      .stat .num { font-size: 1.7rem; }
+      .stat .num.small { font-size: 1.2rem; line-height: 1.7; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .pill.live .dot, .card.fresh { animation: none; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6h1.6l1.4-2h7l1.4 2h1.6A2.5 2.5 0 0 1 21 8.5v9a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5z"/>
+          <circle cx="12" cy="13" r="3.8"/>
+        </svg>
+      </div>
+      <div class="brand-text">
+        <h1>Predator Camera</h1>
+        <p id="updated">Connecting…</p>
+      </div>
+      <span id="conn" class="pill"><span class="dot"></span><span id="connText">Connecting</span></span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="stats" aria-label="Summary">
+      <div class="stat alert"><span class="num" id="statCoyotes">–</span><span class="lbl">Coyotes today</span></div>
+      <div class="stat"><span class="num" id="statToday">–</span><span class="lbl">Total today</span></div>
+      <div class="stat"><span class="num small" id="statLast">–</span><span class="lbl">Last coyote</span></div>
+    </section>
+
+    <div id="offline" role="alert">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M2 8.8a15 15 0 0 1 4.2-2.6M9.5 5.2A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 3.4-1.9M15.6 10.6A10 10 0 0 1 19 12.5M8.5 16.4a5 5 0 0 1 7 0M12 20h.01M3 3l18 18"/>
+      </svg>
+      <div>
+        <strong>Can't reach the backend</strong>
+        <span>Showing the last events received. Retrying every 5 seconds.</span>
+      </div>
+    </div>
+
+    <div id="empty" class="empty" hidden>
+      <svg width="44" height="44" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <path d="M12 3l7 3v5c0 4.5-3 8.3-7 10-4-1.7-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/>
+      </svg>
+      <strong>All quiet</strong>
+      No detections yet. New ones will appear here automatically.
+    </div>
+
+    <section id="feed" aria-live="polite"></section>
+  </main>
+
+  <script>
+    const POLL_MS = 5000;
+    const $ = id => document.getElementById(id);
+    const feedEl = $('feed');
+    const cards = new Map();      // event key -> { el, agoEl }
+    let lastOrder = null;
+    let firstLoad = true;
+
+    const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+    const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
+
+    const ICONS = {
+      paw: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5.5" cy="10" r="2.2"/><circle cx="9.5" cy="5.5" r="2.2"/><circle cx="14.5" cy="5.5" r="2.2"/><circle cx="18.5" cy="10" r="2.2"/><path d="M12 11c-3 0-6 4.2-6 6.7 0 1.6 1.2 2.3 2.6 2.3 1.3 0 2.2-.6 3.4-.6s2.1.6 3.4.6c1.4 0 2.6-.7 2.6-2.3C18 15.2 15 11 12 11z"/></svg>',
+      alert: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg>',
+      bolt: '<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>'
+    };
+
+    const isCoyote = e => String(e.label || '').trim().toLowerCase() === 'coyote';
+    const sameDay = (a, b) => a.toDateString() === b.toDateString();
+
+    function dayLabel(d, now) {
+      if (isNaN(d)) return 'Unknown date';
+      if (sameDay(d, now)) return 'Today';
+      const y = new Date(now); y.setDate(now.getDate() - 1);
+      if (sameDay(d, y)) return 'Yesterday';
+      return dayFmt.format(d);
+    }
+
+    function ago(d, now) {
+      if (isNaN(d)) return '';
+      const s = Math.max(0, Math.round((now - d) / 1000));
+      if (s < 45) return 'just now';
+      const m = Math.round(s / 60);
+      if (m < 60) return m + ' min ago';
+      const h = Math.round(m / 60);
+      if (h < 24) return h + ' hr ago';
+      return clock.format(d);
+    }
+
+    function imageSrc(data) {
+      if (typeof data !== 'string' || data.trim() === '') return null;
+      const s = data.trim();
+      if (/^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\s]+$/.test(s)) return s;
+      if (/^[A-Za-z0-9+/=\s]+$/.test(s)) return 'data:image/jpeg;base64,' + s;
+      return null;
+    }
+
+    function el(tag, cls, text) {
+      const n = document.createElement(tag);
+      if (cls) n.className = cls;
+      if (text != null) n.textContent = text;
+      return n;
+    }
+
+    function fact(label, value, extraCls) {
+      const f = el('div', 'fact' + (extraCls ? ' ' + extraCls : ''));
+      f.append(el('span', 'k', label), el('span', 'v', value));
+      return f;
+    }
+
+    // Event fields come from the network, so they only ever go in via textContent.
+    // innerHTML is used only for the fixed icons above.
+    function buildCard(e) {
+      const coyote = isCoyote(e);
+      const d = new Date(e.timestamp);
+      const card = el('article', 'card' + (coyote ? ' coyote' : ''));
+
+      const src = imageSrc(e.imageBase64);
+      if (src) {
+        const img = el('img', 'snap');
+        img.src = src;
+        img.alt = 'Snapshot from ' + (e.deviceId || 'camera');
+        img.loading = 'lazy';
+        card.append(img);
+      }
+
+      const body = el('div', 'body');
+      const top = el('div', 'top');
+      const chip = el('span', 'chip');
+      chip.innerHTML = coyote ? ICONS.alert : ICONS.paw;
+      chip.append(document.createTextNode(e.label || 'unknown'));
+      const agoEl = el('span', 'ago');
+      top.append(chip, agoEl);
+
+      const desc = el('p', 'desc', e.description || ((e.label || 'Animal') + ' detected'));
+
+      const facts = el('div', 'facts');
+      const pct = typeof e.confidence === 'number' ? Math.round(Math.min(1, Math.max(0, e.confidence)) * 100) : null;
+      const conf = fact('Confidence', pct == null ? '–' : pct + '%', 'conf');
+      const meter = el('span', 'meter');
+      const bar = el('i');
+      bar.style.width = (pct || 0) + '%';
+      meter.append(bar);
+      conf.append(meter);
+      facts.append(
+        fact('Time', isNaN(d) ? String(e.timestamp || '–') : clock.format(d)),
+        fact('Camera', e.deviceId || '–'),
+        conf
+      );
+
+      body.append(top, desc, facts);
+
+      if (e.deterrentTriggered === true) {
+        const det = el('div', 'deterrent');
+        det.innerHTML = ICONS.bolt;
+        det.append(document.createTextNode('Sound and strobe deterrent fired'));
+        body.append(det);
+      }
+
+      card.append(body);
+      card.addEventListener('animationend', () => card.classList.remove('fresh'));
+      return { el: card, agoEl, date: d };
+    }
+
+    function keyOf(e) {
+      return [e.id, e.timestamp, e.deviceId, e.label].join('|');
+    }
+
+    function render(events, now) {
+      events.sort((a, b) =>
+        (new Date(b.timestamp) - new Date(a.timestamp)) || ((b.id || 0) - (a.id || 0)));
+
+      const keys = events.map(keyOf);
+      const order = keys.join('\n');
+
+      events.forEach((e, i) => {
+        if (!cards.has(keys[i])) {
+          const c = buildCard(e);
+          if (!firstLoad) c.el.classList.add('fresh');
+          cards.set(keys[i], c);
+        }
+      });
+
+      // Rebuild the list only when the set of events changes; otherwise just refresh times.
+      if (order !== lastOrder) {
+        const keep = new Set(keys);
+        for (const k of cards.keys()) if (!keep.has(k)) cards.delete(k);
+        const nodes = [];
+        let lastDay = null;
+        keys.forEach(k => {
+          const c = cards.get(k);
+          const day = dayLabel(c.date, now);
+          if (day !== lastDay) { nodes.push(el('h2', 'day', day)); lastDay = day; }
+          nodes.push(c.el);
+        });
+        feedEl.replaceChildren(...nodes);
+        lastOrder = order;
+      }
+      keys.forEach(k => { const c = cards.get(k); c.agoEl.textContent = ago(c.date, now); });
+
+      $('empty').hidden = events.length > 0;
+      firstLoad = false;
+    }
+
+    function renderStats(events, now) {
+      const today = events.filter(e => sameDay(new Date(e.timestamp), now));
+      $('statCoyotes').textContent = today.filter(isCoyote).length;
+      $('statToday').textContent = today.length;
+      const lastCoyote = events.find(isCoyote);
+      $('statLast').textContent = lastCoyote ? ago(new Date(lastCoyote.timestamp), now) : 'None';
+    }
+
+    function setConnection(ok) {
+      $('conn').className = 'pill ' + (ok ? 'live' : 'down');
+      $('connText').textContent = ok ? 'Live' : 'Offline';
+      $('offline').classList.toggle('show', !ok);
+    }
+
+    async function poll() {
+      try {
+        const res = await fetch('/api/events', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        const events = Array.isArray(data) ? data : [];
+        const now = new Date();
+        render(events, now);
+        renderStats(events, now);
+        setConnection(true);
+        $('updated').textContent = 'Updated ' +
+          now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+      } catch (err) {
+        setConnection(false);
+      } finally {
+        setTimeout(poll, POLL_MS);
+      }
+    }
+
+    poll();
+  </script>
+</body>
+</html>

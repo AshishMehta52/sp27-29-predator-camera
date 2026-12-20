@@ -14,7 +14,7 @@ phone alert with a short description of what happened.
 |---|---|---|
 | `detection/` | Python: model training and the detection script (laptop now, Raspberry Pi later) | Software |
 | `backend/` | Java Spring Boot server: receives detection events, stores them, sends alerts | Software |
-| `app/` | Android app: alerts and event history | Software |
+| `app/` | Notes on the web dashboard (served by the backend at http://localhost:8080/; no native app) | Software |
 | `hardware/` | KiCad PCB files, wiring notes, datasheets | Hardware |
 | `docs/` | Reports, diagrams, parts list, the event format | Everyone |
 
@@ -38,6 +38,8 @@ Then, in another terminal, send a fake detection from the repo root:
 python detection/send_test_event.py
 ```
 
-and open http://localhost:8080/api/events in a browser to see it.
+and open http://localhost:8080/ in a browser to see it on the dashboard (the raw
+JSON is at http://localhost:8080/api/events). See [`app/README.md`](app/README.md)
+to open the dashboard on a phone.
 
 Run the backend tests with `mvn test` (or the test runner in IntelliJ).
