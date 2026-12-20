@@ -1,0 +1,140 @@
+"""Measure how well a model finds coyotes and avoids false alarms on test images.
+
+Put test images in subfolders, one per kind of scene. The folder named after the
+target ("coyote") holds images WITH a coyote; every other folder holds images
+WITHOUT one:
+
+    detection/datasets/test/
+        coyote/        coyotes, day and night
+        sheep/         the farm's own animals
+        dog/           guard dogs and pets
+        person/        people
+        empty-night/   empty scenes, infrared
+
+Then, with the detection venv active, from the repo root:
+
+    python detection/evaluate.py detection/datasets/test --model yolo11n.pt
+
+It prints the detection rate, false-alarm rate, precision and accuracy (the
+design report's metrics), a per-folder breakdown, and how they change with the
+confidence threshold. --csv saves one row per image, to look at what was missed.
+
+Use images the model was NOT trained on, or the numbers will look too good.
+These are single-image numbers; detect.py also needs several frames in a row,
+which cuts false alarms further on video.
+"""
+import argparse
+import csv
+import sys
+import time
+from pathlib import Path
+
+from ultralytics import YOLO
+
+from detect import IMAGE_EXTENSIONS, parse_renames
+from metrics import ImageResult, by_group, pct, score
+
+SWEEP = (0.25, 0.35, 0.5, 0.65, 0.8)
+
+
+def parse_args(argv=None):
+    p = argparse.ArgumentParser(description="Evaluate a model on a folder of test images.")
+    p.add_argument("testset", help="folder with one subfolder per kind of scene")
+    p.add_argument("--model", default="yolo11n.pt", help="model weights (default: yolo11n.pt)")
+    p.add_argument("--target", default="coyote",
+                   help="label to look for; its subfolder holds the positives (default: coyote)")
+    p.add_argument("--conf", type=float, default=0.5, help="threshold for the main results (default: 0.5)")
+    p.add_argument("--imgsz", type=int, default=640, help="model input size (default: 640)")
+    p.add_argument("--rename", action="append", default=[], metavar="FROM=TO",
+                   help="rename a model label for testing, e.g. sheep=coyote; can repeat")
+    p.add_argument("--csv", help="save per-image results to this CSV file")
+    return p.parse_args(argv)
+
+
+def find_images(root: Path):
+    """Yield (group, path) for every image under root's subfolders."""
+    for path in sorted(root.rglob("*")):
+        if not (path.is_file() and path.suffix.lower() in IMAGE_EXTENSIONS):
+            continue
+        rel = path.relative_to(root)
+        if len(rel.parts) < 2:
+            print(f"Skipping {rel}: put images in a subfolder such as coyote/ or sheep/.")
+            continue
+        yield rel.parts[0].lower(), path
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    root = Path(args.testset)
+    if not root.is_dir():
+        sys.exit(f"Test set folder not found: {root}")
+    target = args.target.strip().lower()
+    renames = parse_renames(args.rename)
+
+    images = list(find_images(root))
+    if not images:
+        sys.exit(f"No images found in subfolders of {root}")
+
+    model = YOLO(args.model)
+    lowest = min(SWEEP + (args.conf,))
+    results = []
+    infer_s = 0.0
+    for i, (group, path) in enumerate(images, 1):
+        t0 = time.perf_counter()
+        # Run once at the lowest threshold; stricter thresholds are applied afterwards.
+        pred = model.predict(str(path), imgsz=args.imgsz, conf=lowest, verbose=False)[0]
+        infer_s += time.perf_counter() - t0
+        best = 0.0
+        for cls, conf in zip(pred.boxes.cls.tolist(), pred.boxes.conf.tolist()):
+            name = pred.names[int(cls)].lower()
+            if renames.get(name, name) == target:
+                best = max(best, conf)
+        results.append(ImageResult(str(path), group, group == target, best))
+        if i % 50 == 0:
+            print(f"  {i}/{len(images)} images...")
+
+    s = score(results, args.conf)
+    groups = by_group(results, args.conf)
+    print()
+    print(f"Model {args.model} at {args.imgsz}px, looking for '{target}'.")
+    if renames:
+        print("Renaming labels: " + ", ".join(f"{k} -> {v}" for k, v in renames.items()))
+    print(f"{len(results)} images: {s.positives} with a {target}, {s.negatives} without, "
+          f"in {len(groups)} folder(s).")
+    if not s.positives:
+        print(f"Warning: no '{target}/' folder, so the detection rate can't be measured.")
+
+    print(f"\nAt confidence {args.conf:.2f}:")
+    print(f"  Detection rate   {s.tp:>4}/{s.positives:<4} {pct(s.detection_rate):>7}   {target}s found")
+    print(f"  False-alarm rate {s.fp:>4}/{s.negatives:<4} {pct(s.false_alarm_rate):>7}   "
+          f"images without a {target} that were flagged")
+    print(f"  Precision        {s.tp:>4}/{s.tp + s.fp:<4} {pct(s.precision):>7}   alerts that were real")
+    print(f"  Accuracy         {s.tp + s.tn:>4}/{len(results):<4} {pct(s.accuracy):>7}   images judged correctly")
+
+    print("\nBy folder:")
+    width = max(len(g) for g in groups)
+    for g, (flagged, total, is_target) in groups.items():
+        what = "found" if is_target else "flagged (false alarms)"
+        print(f"  {g:<{width}}  {flagged:>4}/{total:<4} {pct(flagged / total):>7}  {what}")
+
+    print("\nThreshold sweep (higher = fewer false alarms, more missed coyotes):")
+    print("  conf   detection  false alarms  precision")
+    for t in sorted(set(SWEEP + (args.conf,))):
+        st = score(results, t)
+        print(f"  {t:.2f}   {pct(st.detection_rate):>9}  {pct(st.false_alarm_rate):>12}  {pct(st.precision):>9}")
+
+    print(f"\nModel time: {infer_s / len(results) * 1000:.0f} ms per image on average.")
+
+    if args.csv:
+        with open(args.csv, "w", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            w.writerow(["path", "folder", f"has_{target}", f"best_{target}_confidence",
+                        f"flagged_at_{args.conf:.2f}", "correct"])
+            for r in results:
+                flagged = r.score >= args.conf
+                w.writerow([r.path, r.group, r.has_target, f"{r.score:.3f}", flagged, flagged == r.has_target])
+        print(f"Per-image results saved to {args.csv}")
+
+
+if __name__ == "__main__":
+    main()

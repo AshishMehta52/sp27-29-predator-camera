@@ -1,0 +1,88 @@
+"""Turn per-image model results into the numbers the design report asks for.
+
+Each test image is either a *positive* (a coyote is in it) or a *negative*
+(no coyote: sheep, dogs, people, empty fields, night shots). For each image we
+keep the highest coyote confidence the model gave. Then, for a threshold:
+
+- detection rate   = coyote images the model flagged / all coyote images
+- false-alarm rate = non-coyote images the model flagged / all non-coyote images
+- precision        = flagged images that really had a coyote / all flagged images
+- accuracy         = images judged correctly / all images
+
+Because each image's best score is stored, any threshold can be scored without
+running the model again.
+
+Standard library only, so it runs (and is tested) anywhere.
+"""
+from dataclasses import dataclass
+from typing import Dict, Iterable, List, Optional, Tuple
+
+
+@dataclass
+class ImageResult:
+    path: str
+    group: str         # test-set subfolder, e.g. "coyote", "sheep", "night-empty"
+    has_target: bool   # ground truth: is there a coyote in this image?
+    score: float       # highest coyote confidence the model gave (0 if none)
+
+
+@dataclass
+class Scores:
+    tp: int  # coyote image, flagged       (correct alert)
+    fn: int  # coyote image, not flagged   (missed coyote)
+    fp: int  # no coyote, flagged          (false alarm)
+    tn: int  # no coyote, not flagged      (correctly quiet)
+
+    @property
+    def positives(self) -> int:
+        return self.tp + self.fn
+
+    @property
+    def negatives(self) -> int:
+        return self.fp + self.tn
+
+    @property
+    def detection_rate(self) -> Optional[float]:
+        return _ratio(self.tp, self.positives)
+
+    @property
+    def false_alarm_rate(self) -> Optional[float]:
+        return _ratio(self.fp, self.negatives)
+
+    @property
+    def precision(self) -> Optional[float]:
+        return _ratio(self.tp, self.tp + self.fp)
+
+    @property
+    def accuracy(self) -> Optional[float]:
+        return _ratio(self.tp + self.tn, self.positives + self.negatives)
+
+
+def _ratio(num: int, den: int) -> Optional[float]:
+    return num / den if den else None
+
+
+def score(results: Iterable[ImageResult], threshold: float) -> Scores:
+    tp = fn = fp = tn = 0
+    for r in results:
+        flagged = r.score >= threshold
+        if r.has_target:
+            tp, fn = (tp + 1, fn) if flagged else (tp, fn + 1)
+        else:
+            fp, tn = (fp + 1, tn) if flagged else (fp, tn + 1)
+    return Scores(tp=tp, fn=fn, fp=fp, tn=tn)
+
+
+def by_group(results: Iterable[ImageResult], threshold: float) -> Dict[str, Tuple[int, int, bool]]:
+    """group -> (flagged, total, is_target_group), in sorted group order."""
+    out: Dict[str, List] = {}
+    for r in results:
+        entry = out.setdefault(r.group, [0, 0, r.has_target])
+        entry[0] += r.score >= threshold
+        entry[1] += 1
+    return {g: tuple(out[g]) for g in sorted(out)}
+
+
+def pct(value: Optional[float]) -> str:
+    """0.756 -> '75.6%'; None (nothing to divide by) -> 'n/a'."""
+    return "n/a" if value is None else f"{value * 100:.1f}%"

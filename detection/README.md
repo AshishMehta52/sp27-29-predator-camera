@@ -11,8 +11,10 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `confirm.py` | Multi-frame confirmation and cooldown (no third-party libraries) |
 | `labels.py` | Which animals may become events: wild predators only, never livestock, pets or people |
 | `events.py` | Builds event JSON and sends it, queueing events while the backend is unreachable |
+| `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
+| `metrics.py` | The math behind those numbers (no third-party libraries) |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py`, `events.py` and `labels.py` |
+| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py` and `metrics.py` |
 
 ## Setup (once)
 
@@ -89,6 +91,49 @@ us test the rest of the pipeline. It is not for real use.
 
 On a laptop CPU the stock model took about 60 to 75 ms per frame at 640 px.
 
+## Measuring accuracy (`evaluate.py`)
+
+The design report grades the model on detection accuracy and false-alarm rate.
+`evaluate.py` measures both on a folder of test images, one subfolder per kind of
+scene. The `coyote/` folder holds images **with** a coyote; every other folder holds
+images **without** one:
+
+```
+detection/datasets/test/      (git ignores detection/datasets/)
+    coyote/         coyotes, day and night
+    sheep/          the farm's own animals
+    dog/            guard dogs and pets
+    person/         people
+    empty-night/    empty scenes, infrared
+```
+
+```
+python detection\evaluate.py detection\datasets\test --model yolo11n.pt --csv results.csv
+```
+
+It prints:
+
+- **Detection rate:** coyote images the model flagged. Missed coyotes are the costly error.
+- **False-alarm rate:** images without a coyote that were flagged anyway.
+- **Precision:** the share of alerts that were real.
+- **Accuracy:** images judged correctly. Don't lead with this one: on our 6-image
+  sample, the stock model scored 66.7% accuracy while finding **0%** of the coyotes,
+  because most images had no coyote.
+- A **per-folder** breakdown, such as how many sheep images caused a false alarm.
+- A **threshold sweep**: how the numbers change with `--conf`, to choose the setting.
+
+`--csv` saves one row per image, so you can open the misses and false alarms.
+
+Tips for a fair test set:
+
+- Use images the model was **not** trained on, or the numbers will look too good.
+- Include night infrared shots in every folder, since night accuracy is a named risk
+  in the report, and include what this farm's camera will really see.
+- Aim for at least 100 images per folder; with a handful, one image changes the
+  result by many percent.
+- These are single-image numbers. `detect.py` also needs 5 frames in a row, which
+  cuts false alarms further on video.
+
 ## Known limitations
 
 - Sending blocks the frame loop while the backend is unreachable (a few seconds per
@@ -107,5 +152,6 @@ These need only plain Python, not the venv.
 ## Next steps
 
 1. Collect and label coyote images, then fine-tune a small YOLO model (`train/`).
+   Set aside a test set first and measure every model with `evaluate.py`.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.
