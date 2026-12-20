@@ -3,8 +3,9 @@
 Pipeline for each frame:
   1. Read a frame (webcam, video file, or a single image repeated).
   2. Run the object-detection model on it.
-  3. Keep only animals we care about, and feed them to the Confirmer (confirm.py),
-     which says "confirmed" only after several frames in a row.
+  3. Keep only animals on the watch list (labels.py: wild predators; livestock,
+     dogs and people are never reported), and feed them to the Confirmer
+     (confirm.py), which says "confirmed" only after several frames in a row.
   4. On a confirmed predator: trigger the deterrent first (it must work offline),
      then send the event to the backend (events.py queues it if offline).
 
@@ -26,9 +27,8 @@ from ultralytics import YOLO
 
 from confirm import Confirmer
 from events import EventSender, build_event
+from labels import DEFAULT_WATCH, parse_labels, watch_list
 
-# Labels reported to the backend. Anything else the model sees (people, cars) is ignored.
-DEFAULT_WATCH = "coyote,fox,dog,cat,bird,horse,sheep,cow,bear,deer,raccoon"
 IMAGE_EXTENSIONS = (".jpg", ".jpeg", ".png", ".bmp", ".webp")
 
 
@@ -43,7 +43,9 @@ def parse_args(argv=None):
     p.add_argument("--conf", type=float, default=0.5, help="per-frame confidence threshold (default: 0.5)")
     p.add_argument("--frames", type=int, default=5, help="frames in a row needed to confirm (default: 5)")
     p.add_argument("--cooldown", type=float, default=60, help="seconds before re-alerting the same animal (default: 60)")
-    p.add_argument("--watch", default=DEFAULT_WATCH, help="comma-separated labels to report")
+    p.add_argument("--watch", default=",".join(DEFAULT_WATCH),
+                   help="comma-separated labels to report; livestock, pets and people are always "
+                        "refused (default: %(default)s)")
     p.add_argument("--predators", default="coyote", help="labels that set off the deterrent (default: coyote)")
     p.add_argument("--rename", action="append", default=[], metavar="FROM=TO",
                    help="rename a model label for testing, e.g. sheep=coyote; can repeat")
@@ -65,10 +67,6 @@ def parse_renames(pairs):
             sys.exit(f"--rename expects FROM=TO, got {pair!r}")
         renames[old.strip().lower()] = new.strip().lower()
     return renames
-
-
-def csv_set(text):
-    return {part.strip().lower() for part in text.split(",") if part.strip()}
 
 
 def open_frames(source, image_frames):
@@ -111,8 +109,13 @@ def trigger_deterrent(label):
 def main(argv=None):
     args = parse_args(argv)
     renames = parse_renames(args.rename)
-    watch = csv_set(args.watch)
-    predators = csv_set(args.predators)
+    watch, refused = watch_list(parse_labels(args.watch))
+    predators = parse_labels(args.predators)
+    if refused:
+        print(f"Not watching {', '.join(sorted(refused))}: livestock, pets and people are never reported.")
+    if predators - watch:
+        print(f"Warning: {', '.join(sorted(predators - watch))} can't set off the deterrent "
+              f"because it isn't on the watch list.")
 
     model = YOLO(args.model)
     confirmer = Confirmer(frames_needed=args.frames, min_confidence=args.conf, cooldown_s=args.cooldown)

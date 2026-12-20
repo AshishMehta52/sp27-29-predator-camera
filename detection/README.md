@@ -9,9 +9,10 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 |---|---|
 | `detect.py` | Main script: reads frames, runs the model, confirms, triggers the deterrent, sends events |
 | `confirm.py` | Multi-frame confirmation and cooldown (no third-party libraries) |
+| `labels.py` | Which animals may become events: wild predators only, never livestock, pets or people |
 | `events.py` | Builds event JSON and sends it, queueing events while the backend is unreachable |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py` and `events.py` |
+| `tests/` | Unit tests for `confirm.py`, `events.py` and `labels.py` |
 
 ## Setup (once)
 
@@ -47,6 +48,7 @@ Useful options (`--help` lists all):
 | `--conf` | 0.5 | Confidence a detection needs in each frame |
 | `--frames` | 5 | Frames in a row needed to confirm |
 | `--cooldown` | 60 | Seconds before the same animal can alert again |
+| `--watch` | coyote, fox, bobcat, wolf, bear, raccoon | Labels that may become events |
 | `--predators` | coyote | Labels that set off the deterrent |
 | `--imgsz` | 640 | Model input size; try 320 on the Pi for speed |
 | `--rename` | none | Test-only label swap, e.g. `sheep=coyote` (see below) |
@@ -57,7 +59,12 @@ which is what we need for benchmarking on the Pi.
 
 ## How a detection becomes an alert
 
-1. The model finds animals in a frame. People, cars and other classes are ignored.
+1. The model finds animals in a frame. Only labels on the watch list count, and by
+   default that's wild predators. Livestock, dogs, cats and people are **never**
+   reported, even if added to `--watch`. The design report requires ignoring them, and
+   a farm camera sees them all day, so reporting them would bury the real alerts.
+   Other wild predators show up on the dashboard (in green) but don't set off the
+   deterrent; only `--predators` (coyote) does.
 2. `confirm.py` counts frames in a row with the same animal above `--conf`. It allows
    one missed frame, because models often blink. At `--frames` it confirms, keeping the
    most confident frame as the snapshot, then ignores that animal for `--cooldown` seconds.
@@ -73,8 +80,8 @@ it on two public-domain photos:
 
 - A trail-camera shot with a coyote half-hidden behind rocks: **not detected at all**,
   even zoomed in.
-- A clear, close-up coyote: detected as **"sheep" (52%)**. On a sheep farm, that would
-  alarm on our own livestock.
+- A clear, close-up coyote: detected as **"sheep" (52%)**. Since sheep are never
+  reported, the stock model would silently miss this coyote too.
 
 So we must fine-tune a model on labelled coyote images, ideally night-time IR and
 trail-camera shots like our camera will take. Until then, `--rename sheep=coyote` lets
