@@ -1,0 +1,6 @@
+# Detection prototype. Install into a virtual environment:
+#   python -m venv detection/.venv
+#   detection\.venv\Scripts\activate     (Windows)  or  source detection/.venv/bin/activate
+#   pip install -r detection/requirements.txt
+# ultralytics also installs PyTorch and OpenCV.
+ultralytics>=8.3

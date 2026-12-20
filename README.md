@@ -43,3 +43,9 @@ JSON is at http://localhost:8080/api/events). See [`app/README.md`](app/README.m
 to open the dashboard on a phone.
 
 Run the backend tests with `mvn test` (or the test runner in IntelliJ).
+
+## Quick start: detection
+
+See [`detection/README.md`](detection/README.md) to set up Python and run
+`detection/detect.py` on a webcam, video or photo. Confirmed detections show up
+on the dashboard.
