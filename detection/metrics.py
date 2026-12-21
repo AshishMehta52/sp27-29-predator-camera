@@ -62,6 +62,11 @@ def _ratio(num: int, den: int) -> Optional[float]:
     return num / den if den else None
 
 
+def is_target_group(group: str, target: str) -> bool:
+    """'coyote' and 'coyote-infrared' hold coyotes; 'sheep' and 'coyotes-none' don't."""
+    return group == target or group.startswith(target + "-")
+
+
 def score(results: Iterable[ImageResult], threshold: float) -> Scores:
     tp = fn = fp = tn = 0
     for r in results:

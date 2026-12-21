@@ -1,15 +1,16 @@
 """Measure how well a model finds coyotes and avoids false alarms on test images.
 
 Put test images in subfolders, one per kind of scene. The folder named after the
-target ("coyote") holds images WITH a coyote; every other folder holds images
-WITHOUT one:
+target ("coyote", or "coyote-" plus anything) holds images WITH a coyote; every
+other folder holds images WITHOUT one:
 
     detection/datasets/test/
-        coyote/        coyotes, day and night
-        sheep/         the farm's own animals
-        dog/           guard dogs and pets
-        person/        people
-        empty-night/   empty scenes, infrared
+        coyote-color/     coyotes, split so infrared (night) accuracy shows up separately
+        coyote-infrared/
+        sheep/            the farm's own animals
+        dog/              guard dogs and pets
+        person/           people
+        empty-infrared/   empty scenes, infrared
 
 Then, with the detection venv active, from the repo root:
 
@@ -32,7 +33,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 from detect import IMAGE_EXTENSIONS, parse_renames
-from metrics import ImageResult, by_group, pct, score
+from metrics import ImageResult, by_group, is_target_group, pct, score
 
 SWEEP = (0.25, 0.35, 0.5, 0.65, 0.8)
 
@@ -89,9 +90,9 @@ def main(argv=None):
             name = pred.names[int(cls)].lower()
             if renames.get(name, name) == target:
                 best = max(best, conf)
-        results.append(ImageResult(str(path), group, group == target, best))
+        results.append(ImageResult(str(path), group, is_target_group(group, target), best))
         if i % 50 == 0:
-            print(f"  {i}/{len(images)} images...")
+            print(f"  {i}/{len(images)} images...", flush=True)
 
     s = score(results, args.conf)
     groups = by_group(results, args.conf)

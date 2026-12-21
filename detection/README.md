@@ -13,8 +13,11 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `events.py` | Builds event JSON and sends it, queueing events while the backend is unreachable |
 | `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
 | `metrics.py` | The math behind those numbers (no third-party libraries) |
+| `train/prepare_dataset.py` | Downloads and prepares the coyote training, validation and test images |
+| `train/train.py` | Trains the coyote model from the stock one |
+| `train/train_colab.ipynb` | Notebook that downloads the photos, trains and measures the model on a free Google Colab GPU |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py` and `metrics.py` |
+| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py` and `prepare_dataset.py` |
 
 ## Setup (once)
 
@@ -91,12 +94,87 @@ us test the rest of the pipeline. It is not for real use.
 
 On a laptop CPU the stock model took about 60 to 75 ms per frame at 640 px.
 
+## Coyote dataset (`train/prepare_dataset.py`)
+
+```
+python detection\train\prepare_dataset.py --root C:\Users\<you>\datasets\predator-camera
+```
+
+This downloads about 6,000 photos (roughly 2.5 GB, 1.3 GB once shrunk) from
+[Caltech Camera Traps](https://lila.science/datasets/caltech-camera-traps): real trail-camera
+photos with boxes already drawn. Keep `--root` **outside OneDrive and this repo**. The same
+command gives everyone on the team the same dataset.
+
+| | Training | Validation | Test |
+|---|---|---|---|
+| Coyote | 1,500 | 200 | 400 |
+| Dog, fox, bobcat, raccoon, cat, deer, rabbit | 2,383 | 213 | 800 |
+| Empty (no animal; some show people) | 400 | 60 | 100 |
+
+- **Split by camera:** no camera is in two splits, so the model can't score well by
+  memorising a background.
+- **One photo per visit:** cameras take bursts, and near-identical frames add little.
+- **Color and infrared are kept apart** in the test set (`coyote-color/`, `coyote-infrared/`),
+  because the report names night accuracy as a risk. "Color" includes some night photos
+  taken with a white flash.
+- **Empty scenes** come only from visits people labelled empty. At first we used photos
+  without a box, but some of them showed coyotes.
+
+Known gaps: there is **no livestock** (sheep, goats, cows), so the false-alarm rate for a
+farm's own animals still needs another source. The validation set has no cats. A few labels
+are wrong, such as a person boxed as a dog.
+
+Use `yolo/data.yaml` for training, `valset/` to choose the confidence threshold and `testset/`
+for the final `evaluate.py` numbers. Never train or tune on the test images.
+
+**Baseline to beat** (stock `yolo11n.pt`, 1,300 test images, confidence 0.5). The stock
+model has no coyote label, so it finds 0% as is. Even counting every "dog" as a coyote
+(`--rename dog=coyote`), it does badly:
+
+| Measure | Result |
+|---|---|
+| Coyotes found | 15.8% (63 of 400) |
+| ...in color / infrared | 25.5% / 10.4% |
+| False alarms | 12.6% (113 of 900) |
+| ...on dogs, color / infrared | 41.0% / 25.9% |
+| Alerts that were real | 35.8% |
+
+License: [CDLA-Permissive 1.0](https://cdla.io/permissive-1-0/). Cite in the final report: S. Beery,
+G. Van Horn, P. Perona, "Recognition in Terra Incognita," ECCV 2018.
+
+## Train the model (`train/train_colab.ipynb`)
+
+Training needs an NVIDIA GPU, so we use a free one from Google Colab:
+
+1. Open the notebook:
+   [train_colab.ipynb in Colab](https://colab.research.google.com/github/AshishMehta52/sp27-29-predator-camera/blob/main/detection/train/train_colab.ipynb)
+   (it must be pushed to GitHub first).
+2. Choose **Runtime > Change runtime type > T4 GPU**.
+3. Run the cells from top to bottom. The last one downloads `coyote.pt`.
+4. Save it as `detection\models\coyote.pt`. Git ignores model files, so share it another way.
+5. Try it, now without `--rename`:
+
+```
+python detection\detect.py --source photo.jpg --model detection\models\coyote.pt
+```
+
+How it works: `train.py` starts from the stock model, which already knows general shapes, and
+continues training it on our photos (fine-tuning). After each pass over the photos (an epoch)
+it checks the validation photos, keeps the best version, and stops after 15 epochs without
+improvement. An interrupted run continues with `--resume <run>/weights/last.pt`.
+
+To check the setup on a laptop without a GPU (a minute or two; the resulting model is useless):
+
+```
+python detection\train\train.py --quick --data C:\Users\<you>\datasets\predator-camera\yolo\data.yaml
+```
+
 ## Measuring accuracy (`evaluate.py`)
 
 The design report grades the model on detection accuracy and false-alarm rate.
 `evaluate.py` measures both on a folder of test images, one subfolder per kind of
-scene. The `coyote/` folder holds images **with** a coyote; every other folder holds
-images **without** one:
+scene. Folders named `coyote` or `coyote-...` hold images **with** a coyote; every other
+folder holds images **without** one:
 
 ```
 detection/datasets/test/      (git ignores detection/datasets/)
@@ -151,7 +229,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Collect and label coyote images, then fine-tune a small YOLO model (`train/`).
-   Set aside a test set first and measure every model with `evaluate.py`.
+1. Run the training notebook and record the test results here.
+   Add livestock images to the test set.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.

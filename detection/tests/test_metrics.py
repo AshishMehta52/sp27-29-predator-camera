@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from metrics import ImageResult, by_group, pct, score  # noqa: E402
+from metrics import ImageResult, by_group, is_target_group, pct, score  # noqa: E402
 
 
 def r(group, has_target, s):
@@ -40,6 +40,12 @@ class MetricsTest(unittest.TestCase):
         self.assertIsNone(s.precision)
         self.assertEqual(pct(s.detection_rate), "n/a")
         self.assertEqual(pct(0.756), "75.6%")
+
+    def test_color_and_infrared_folders_both_count_as_the_target(self):
+        for group in ("coyote", "coyote-color", "coyote-infrared"):
+            self.assertTrue(is_target_group(group, "coyote"))
+        for group in ("sheep", "dog-infrared", "coyotelike"):
+            self.assertFalse(is_target_group(group, "coyote"))
 
     def test_by_group(self):
         groups = by_group(RESULTS, 0.5)
