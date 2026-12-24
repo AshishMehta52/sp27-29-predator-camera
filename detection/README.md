@@ -14,10 +14,11 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
 | `metrics.py` | The math behind those numbers (no third-party libraries) |
 | `train/prepare_dataset.py` | Downloads and prepares the coyote training, validation and test images |
+| `train/prepare_livestock.py` | Downloads cattle, goat and sheep photos to test for false alarms |
 | `train/train.py` | Trains the coyote model from the stock one |
 | `train/train_colab.ipynb` | Notebook that downloads the photos, trains and measures the model on a free Google Colab GPU |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py` and `prepare_dataset.py` |
+| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py`, `prepare_dataset.py` and `prepare_livestock.py` |
 
 ## Setup (once)
 
@@ -120,24 +121,11 @@ command gives everyone on the team the same dataset.
 - **Empty scenes** come only from visits people labelled empty. At first we used photos
   without a box, but some of them showed coyotes.
 
-Known gaps: there is **no livestock** (sheep, goats, cows), so the false-alarm rate for a
-farm's own animals still needs another source. The validation set has no cats. A few labels
-are wrong, such as a person boxed as a dog.
+Known gaps: the training photos have **no livestock** (see the livestock test under Results).
+The validation set has no cats. A few labels are wrong, such as a person boxed as a dog.
 
 Use `yolo/data.yaml` for training, `valset/` to choose the confidence threshold and `testset/`
 for the final `evaluate.py` numbers. Never train or tune on the test images.
-
-**Baseline to beat** (stock `yolo11n.pt`, 1,300 test images, confidence 0.5). The stock
-model has no coyote label, so it finds 0% as is. Even counting every "dog" as a coyote
-(`--rename dog=coyote`), it does badly:
-
-| Measure | Result |
-|---|---|
-| Coyotes found | 15.8% (63 of 400) |
-| ...in color / infrared | 25.5% / 10.4% |
-| False alarms | 12.6% (113 of 900) |
-| ...on dogs, color / infrared | 41.0% / 25.9% |
-| Alerts that were real | 35.8% |
 
 License: [CDLA-Permissive 1.0](https://cdla.io/permissive-1-0/). Cite in the final report: S. Beery,
 G. Van Horn, P. Perona, "Recognition in Terra Incognita," ECCV 2018.
@@ -168,6 +156,41 @@ To check the setup on a laptop without a GPU (a minute or two; the resulting mod
 ```
 python detection\train\train.py --quick --data C:\Users\<you>\datasets\predator-camera\yolo\data.yaml
 ```
+
+## Results
+
+First trained model, December 2026: `yolo11n` at 640 px, stopped by itself after 57 epochs.
+Measured on the 1,300 test photos at confidence 0.5. The stock model has no coyote label, so
+every "dog" counts as a coyote for it (`--rename dog=coyote`).
+
+| Measure | Stock model | Our model |
+|---|---|---|
+| Coyotes found | 15.8% (63 of 400) | **63.5%** (254 of 400) |
+| ...in color / infrared | 25.5% / 10.4% | 59.6% / 65.6% |
+| False alarms | 12.6% (113 of 900) | **2.7%** (24 of 900) |
+| ...on dogs, color / infrared | 41.0% / 25.9% | 0.6% / 7.4% |
+| Alerts that were real | 35.8% | **91.4%** |
+
+**Livestock test.** Farm animals weren't in training, so we checked them separately, on
+536 photos from WCS Camera Traps:
+
+| Animal | Called a coyote |
+|---|---|
+| Sheep | **14.8%** (25 of 169) |
+| Goats | 6.2% (11 of 178) |
+| Cattle | 5.8% (11 of 189) |
+
+Raising the confidence to 0.8 cuts this to 2.8% overall, but then only 47.5% of the test
+coyotes are found, so the fix is to train on livestock too. Limits: almost all these photos
+were taken by day, nearly all in Kenya, so night-time livestock is still untested. To repeat it:
+
+```
+python detection\train\prepare_livestock.py --root C:\Users\<you>\datasets\predator-camera
+python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\livestock --model detection\models\coyote.pt
+```
+
+Livestock photos: Wildlife Conservation Society, [WCS Camera Traps](https://lila.science/datasets/wcscameratraps),
+CDLA-Permissive 1.0.
 
 ## Measuring accuracy (`evaluate.py`)
 
@@ -229,7 +252,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Run the training notebook and record the test results here.
-   Add livestock images to the test set.
+1. Add cattle, goats and sheep to the training photos (from other cameras than the livestock
+   test) and train again, then find livestock photos taken at night.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.

@@ -1,4 +1,4 @@
-"""Tests for train/prepare_dataset.py. Run:  python -m unittest discover -s detection/tests"""
+"""Tests for train/prepare_dataset.py and prepare_livestock.py. Run:  python -m unittest discover -s detection/tests"""
 import os
 import random
 import sys
@@ -7,6 +7,7 @@ from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
 from prepare_dataset import assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
+from prepare_livestock import livestock_images  # noqa: E402
 
 
 def image(id_, camera, visit):
@@ -72,6 +73,18 @@ class PrepareDatasetTest(unittest.TestCase):
             + [{"image_id": "coyote", "category_id": 1}],
         }
         self.assertEqual([im["id"] for im in empty_images(data, skip={"boxed"})], ["ok1", "ok2"])
+
+    def test_livestock_images_skips_other_broken_and_mixed_images(self):
+        data = {
+            "categories": [{"id": 1, "name": "ovis aries"}, {"id": 2, "name": "bos taurus"},
+                           {"id": 3, "name": "panthera leo"}],
+            "images": [image("sheep", "c", "a"), image("cow", "c", "b"), image("lion", "c", "c"),
+                       image("both", "c", "d"), {**image("broken", "c", "e"), "corrupt": True}],
+            "annotations": [{"image_id": i, "category_id": c} for i, c in
+                            (("sheep", 1), ("cow", 2), ("lion", 3), ("both", 1), ("both", 2), ("broken", 1))],
+        }
+        found = {animal: [im["id"] for im in images] for animal, images in livestock_images(data).items()}
+        self.assertEqual(found, {"cattle": ["cow"], "goat": [], "sheep": ["sheep"]})
 
 
 if __name__ == "__main__":
