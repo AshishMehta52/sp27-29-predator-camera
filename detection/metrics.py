@@ -9,12 +9,17 @@ keep the highest coyote confidence the model gave. Then, for a threshold:
 - precision        = flagged images that really had a coyote / all flagged images
 - accuracy         = images judged correctly / all images
 
+A *visit* is several photos of one animal passing the camera. For a visit we keep the best
+score of all its photos, so one flagged photo is enough: to find a coyote, but also to
+raise a false alarm.
+
 Because each image's best score is stored, any threshold can be scored without
 running the model again.
 
 Standard library only, so it runs (and is tested) anywhere.
 """
 from dataclasses import dataclass
+from pathlib import PurePath
 from typing import Dict, Iterable, List, Optional, Tuple
 
 
@@ -86,6 +91,21 @@ def by_group(results: Iterable[ImageResult], threshold: float) -> Dict[str, Tupl
         entry[0] += r.score >= threshold
         entry[1] += 1
     return {g: tuple(out[g]) for g in sorted(out)}
+
+
+def by_visit(results: Iterable[ImageResult]) -> List[ImageResult]:
+    """Merge the photos of each visit into one result with their highest score.
+
+    The visit is the file name before "__" (visit7__0.jpg, visit7__1.jpg). A photo
+    without "__" in its name is a visit of its own.
+    """
+    best: Dict[Tuple[str, str], ImageResult] = {}
+    for r in results:
+        name = PurePath(r.path).name
+        key = (r.group, name.split("__")[0] if "__" in name else r.path)
+        if key not in best or r.score > best[key].score:
+            best[key] = r
+    return list(best.values())
 
 
 def pct(value: Optional[float]) -> str:

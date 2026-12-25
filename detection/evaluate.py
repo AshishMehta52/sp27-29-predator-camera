@@ -20,6 +20,10 @@ It prints the detection rate, false-alarm rate, precision and accuracy (the
 design report's metrics), a per-folder breakdown, and how they change with the
 confidence threshold. --csv saves one row per image, to look at what was missed.
 
+Photos of the same visit can share a name before "__" (visit7__0.jpg, visit7__1.jpg).
+Then the results are also given per visit: a coyote counts as found when at least one
+photo of its visit is flagged, and one flagged photo is also enough for a false alarm.
+
 Use images the model was NOT trained on, or the numbers will look too good.
 These are single-image numbers; detect.py also needs several frames in a row,
 which cuts false alarms further on video.
@@ -33,7 +37,7 @@ from pathlib import Path
 from ultralytics import YOLO
 
 from detect import IMAGE_EXTENSIONS, parse_renames
-from metrics import ImageResult, by_group, is_target_group, pct, score
+from metrics import ImageResult, by_group, by_visit, is_target_group, pct, score
 
 SWEEP = (0.25, 0.35, 0.5, 0.65, 0.8)
 
@@ -62,6 +66,21 @@ def find_images(root: Path):
             print(f"Skipping {rel}: put images in a subfolder such as coyote/ or sheep/.")
             continue
         yield rel.parts[0].lower(), path
+
+
+def print_folders(results, conf):
+    groups = by_group(results, conf)
+    width = max(len(g) for g in groups)
+    for g, (flagged, total, is_target) in groups.items():
+        what = "found" if is_target else "flagged (false alarms)"
+        print(f"  {g:<{width}}  {flagged:>4}/{total:<4} {pct(flagged / total):>7}  {what}")
+
+
+def print_sweep(results, conf):
+    print("  conf   detection  false alarms  precision")
+    for t in sorted(set(SWEEP + (conf,))):
+        st = score(results, t)
+        print(f"  {t:.2f}   {pct(st.detection_rate):>9}  {pct(st.false_alarm_rate):>12}  {pct(st.precision):>9}")
 
 
 def main(argv=None):
@@ -95,13 +114,12 @@ def main(argv=None):
             print(f"  {i}/{len(images)} images...", flush=True)
 
     s = score(results, args.conf)
-    groups = by_group(results, args.conf)
     print()
     print(f"Model {args.model} at {args.imgsz}px, looking for '{target}'.")
     if renames:
         print("Renaming labels: " + ", ".join(f"{k} -> {v}" for k, v in renames.items()))
     print(f"{len(results)} images: {s.positives} with a {target}, {s.negatives} without, "
-          f"in {len(groups)} folder(s).")
+          f"in {len({r.group for r in results})} folder(s).")
     if not s.positives:
         print(f"Warning: no '{target}/' folder, so the detection rate can't be measured.")
 
@@ -113,16 +131,21 @@ def main(argv=None):
     print(f"  Accuracy         {s.tp + s.tn:>4}/{len(results):<4} {pct(s.accuracy):>7}   images judged correctly")
 
     print("\nBy folder:")
-    width = max(len(g) for g in groups)
-    for g, (flagged, total, is_target) in groups.items():
-        what = "found" if is_target else "flagged (false alarms)"
-        print(f"  {g:<{width}}  {flagged:>4}/{total:<4} {pct(flagged / total):>7}  {what}")
+    print_folders(results, args.conf)
 
     print("\nThreshold sweep (higher = fewer false alarms, more missed coyotes):")
-    print("  conf   detection  false alarms  precision")
-    for t in sorted(set(SWEEP + (args.conf,))):
-        st = score(results, t)
-        print(f"  {t:.2f}   {pct(st.detection_rate):>9}  {pct(st.false_alarm_rate):>12}  {pct(st.precision):>9}")
+    print_sweep(results, args.conf)
+
+    visits = by_visit(results)
+    if len(visits) < len(results):
+        v = score(visits, args.conf)
+        print(f"\nPER VISIT, at least one photo flagged at confidence {args.conf:.2f}:")
+        print(f"  Detection rate   {v.tp:>4}/{v.positives:<4} {pct(v.detection_rate):>7}   {target} visits found")
+        print(f"  False-alarm rate {v.fp:>4}/{v.negatives:<4} {pct(v.false_alarm_rate):>7}   "
+              f"visits without a {target} that were flagged")
+        print_folders(visits, args.conf)
+        print("Threshold sweep per visit:")
+        print_sweep(visits, args.conf)
 
     print(f"\nModel time: {infer_s / len(results) * 1000:.0f} ms per image on average.")
 

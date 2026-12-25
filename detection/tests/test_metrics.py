@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from metrics import ImageResult, by_group, is_target_group, pct, score  # noqa: E402
+from metrics import ImageResult, by_group, by_visit, is_target_group, pct, score  # noqa: E402
 
 
 def r(group, has_target, s):
@@ -33,6 +33,14 @@ class MetricsTest(unittest.TestCase):
 
     def test_threshold_is_inclusive(self):
         self.assertEqual(score([r("coyote", True, 0.5)], 0.5).tp, 1)
+
+    def test_one_flagged_photo_is_enough_for_a_visit(self):
+        def photo(group, name, s):
+            return ImageResult(path=f"{group}/{name}.jpg", group=group, has_target=group == "coyote", score=s)
+        visits = by_visit([photo("coyote", "a__0", 0.1), photo("coyote", "a__1", 0.8), photo("coyote", "b__0", 0.2),
+                           photo("sheep", "a__0", 0.9), photo("sheep", "a__1", 0.0), photo("sheep", "single", 0.0)])
+        s = score(visits, 0.5)
+        self.assertEqual((s.tp, s.fn, s.fp, s.tn), (1, 1, 1, 1))
 
     def test_missing_denominators_are_none(self):
         s = score([r("sheep", False, 0.1)], 0.5)

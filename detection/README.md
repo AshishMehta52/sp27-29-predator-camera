@@ -14,11 +14,14 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
 | `metrics.py` | The math behind those numbers (no third-party libraries) |
 | `train/prepare_dataset.py` | Downloads and prepares the coyote training, validation and test images |
-| `train/prepare_livestock.py` | Downloads cattle, goat and sheep photos to test for false alarms |
+| `train/prepare_american.py` | Adds American coyote and livestock photos, for training and testing |
+| `train/american_photos.csv` | The list of those photos: address, split, boxes, and credit where needed |
+| `train/build_american_list.py` | How that list was made (not needed for training) |
+| `train/prepare_livestock.py` | Downloads livestock photos from Kenya, for an extra false-alarm test only |
 | `train/train.py` | Trains the coyote model from the stock one |
 | `train/train_colab.ipynb` | Notebook that downloads the photos, trains and measures the model on a free Google Colab GPU |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py`, `prepare_dataset.py` and `prepare_livestock.py` |
+| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py` and the dataset scripts |
 
 ## Setup (once)
 
@@ -121,14 +124,52 @@ command gives everyone on the team the same dataset.
 - **Empty scenes** come only from visits people labelled empty. At first we used photos
   without a box, but some of them showed coyotes.
 
-Known gaps: the training photos have **no livestock** (see the livestock test under Results).
+Known gaps: this set has **no livestock** and only 30 coyote cameras for training, so we add American photos below.
 The validation set has no cats. A few labels are wrong, such as a person boxed as a dog.
 
-Use `yolo/data.yaml` for training, `valset/` to choose the confidence threshold and `testset/`
+Use `yolo/data-american.yaml` for training (see below; `yolo/data.yaml` is this set alone), `valset/` to choose the confidence threshold and `testset/`
 for the final `evaluate.py` numbers. Never train or tune on the test images.
 
 License: [CDLA-Permissive 1.0](https://cdla.io/permissive-1-0/). Cite in the final report: S. Beery,
 G. Van Horn, P. Perona, "Recognition in Terra Incognita," ECCV 2018.
+
+## American photos (`train/prepare_american.py`)
+
+```
+python detection\train\prepare_american.py --root C:\Users\<you>\datasets\predator-camera
+```
+
+Our first model learned coyotes from only 30 cameras and had never seen a farm animal. This adds
+6,078 photos (about 6 GB to download, 2 GB once shrunk), all taken in the USA:
+
+| Photos (visits) | Training | Validation | Test |
+|---|---|---|---|
+| Coyotes, Washington | 750 | 117 (30) | 354 (90) |
+| Coyotes, California | 667 | 54 (25) | 151 (60) |
+| Coyotes, Southwest (more of the first set) | 200 | 461 (200) | 904 (400) |
+| Foxes, California | 168 | 33 (15) | 93 (40) |
+| Cattle, Washington | 350 | 58 (15) | 197 (50) |
+| Cattle, California | 67 | - | 38 (15) |
+| Cattle at night, Southwest | - | - | 200 |
+| Sheep, across the USA | 452 | 42 | 87 |
+| Goats, across the USA | 503 | 43 | 89 |
+
+- **More places:** training now has coyotes from 479 cameras instead of 30.
+- **Visits:** a visit is one animal passing the camera, often several photos. Validation and test
+  keep all photos of a visit (at most 4), so `evaluate.py` can also report results per visit.
+- **Boxes:** for Washington and California, [MegaDetector](https://github.com/agentmorris/MegaDetector)
+  (an animal finder) drew the boxes; the species is the dataset's own label. We checked a sample by eye.
+- **Livestock has no boxes.** That tells the model nothing in the photo is an animal it should report.
+- **Split by camera**, and by photographer for iNaturalist, so nothing is shared between splits.
+
+Limits: sheep and goats were photographed by people, mostly by day and close up, not by trail
+cameras. **Sheep and goats at night are still untested.** A few labels are wrong.
+
+Sources: Caltech Camera Traps; [WSU Lynx](https://lila.science/datasets/wsu-lynx) (Washington) and
+[Felidae Conservation Fund](https://lila.science/datasets/felidae-conservation-fund) (California), all
+CDLA-Permissive 1.0; [iNaturalist](https://www.inaturalist.org) (sheep and goats). Each iNaturalist
+photographer is credited in `american_photos.csv`. Many of those photos allow **non-commercial use
+only**, so leave them out if this ever becomes a product.
 
 ## Train the model (`train/train_colab.ipynb`)
 
@@ -138,12 +179,12 @@ Training needs an NVIDIA GPU, so we use a free one from Google Colab:
    [train_colab.ipynb in Colab](https://colab.research.google.com/github/AshishMehta52/sp27-29-predator-camera/blob/main/detection/train/train_colab.ipynb)
    (it must be pushed to GitHub first).
 2. Choose **Runtime > Change runtime type > T4 GPU**.
-3. Run the cells from top to bottom. The last one downloads `coyote.pt`.
-4. Save it as `detection\models\coyote.pt`. Git ignores model files, so share it another way.
+3. Run the cells from top to bottom. The last one downloads `coyote-american.pt`.
+4. Save it in `detection\models\`, next to the first model (`coyote.pt`). Git ignores model files, so share it another way.
 5. Try it, now without `--rename`:
 
 ```
-python detection\detect.py --source photo.jpg --model detection\models\coyote.pt
+python detection\detect.py --source photo.jpg --model detection\models\coyote-american.pt
 ```
 
 How it works: `train.py` starts from the stock model, which already knows general shapes, and
@@ -181,8 +222,8 @@ every "dog" counts as a coyote for it (`--rename dog=coyote`).
 | Cattle | 5.8% (11 of 189) |
 
 Raising the confidence to 0.8 cuts this to 2.8% overall, but then only 47.5% of the test
-coyotes are found, so the fix is to train on livestock too. Limits: almost all these photos
-were taken by day, nearly all in Kenya, so night-time livestock is still untested. To repeat it:
+coyotes are found, so the next model also trains on livestock. Limits: almost all these photos
+were taken by day, nearly all in Kenya, and we never train on them. To repeat it:
 
 ```
 python detection\train\prepare_livestock.py --root C:\Users\<you>\datasets\predator-camera
@@ -191,6 +232,27 @@ python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\livestock -
 
 Livestock photos: Wildlife Conservation Society, [WCS Camera Traps](https://lila.science/datasets/wcscameratraps),
 CDLA-Permissive 1.0.
+
+**Our goal: at least 90% of coyote visits found, with at most 5% false alarms.** The camera takes
+several photos as a coyote passes, so one good photo is enough. One bad photo also makes a whole
+visit a false alarm. This is where the first model stands on the American test photos:
+
+| Per visit, confidence 0.5 | First model |
+|---|---|
+| **Coyote visits found** | **78.0%** (429 of 550) |
+| ...Washington / California / Southwest | 87.8% / 80.0% / 75.5% |
+| **False alarms** | **8.7%** (42 of 481) |
+| ...foxes | 35.0% (14 of 40) |
+| ...cattle at night | 10.5% (21 of 200) |
+| ...cattle, other cameras | 3.1% (2 of 65) |
+| ...goats / sheep | 3.4% / 2.3% |
+
+At confidence 0.65 its false alarms drop to 5.0%, but then it finds only 73.1% of the visits.
+Per single photo it finds 63.0%.
+
+```
+python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\american\test --model detection\models\coyote.pt
+```
 
 ## Measuring accuracy (`evaluate.py`)
 
@@ -252,7 +314,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Add cattle, goats and sheep to the training photos (from other cameras than the livestock
-   test) and train again, then find livestock photos taken at night.
+1. Run the training notebook with the American photos and add the new model's results here.
+   Then get photos of sheep and goats at night, best from a real farm.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.

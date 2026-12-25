@@ -1,4 +1,5 @@
-"""Tests for train/prepare_dataset.py and prepare_livestock.py. Run:  python -m unittest discover -s detection/tests"""
+"""Tests for the dataset scripts in train/. Run:  python -m unittest discover -s detection/tests"""
+import csv
 import os
 import random
 import sys
@@ -6,6 +7,8 @@ import unittest
 from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
+from build_american_list import add_visits, drop_blank_visits, keep_in_one_split, split_groups, whole_visits  # noqa: E402
+from prepare_american import LIST, data_yaml, label_text  # noqa: E402
 from prepare_dataset import assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
 from prepare_livestock import livestock_images  # noqa: E402
 
@@ -85,6 +88,54 @@ class PrepareDatasetTest(unittest.TestCase):
         }
         found = {animal: [im["id"] for im in images] for animal, images in livestock_images(data).items()}
         self.assertEqual(found, {"cattle": ["cow"], "goat": [], "sheep": ["sheep"]})
+
+    def test_american_labels_have_boxes_only_for_known_animals(self):
+        boxes = "[[0.1, 0.2, 0.2, 0.4]]"
+        self.assertEqual(label_text({"folder": "coyote-wsu", "boxes": boxes}), "0 0.20000 0.40000 0.20000 0.40000\n")
+        self.assertEqual(label_text({"folder": "fox-felidae", "boxes": boxes})[:2], "1 ")
+        self.assertEqual(label_text({"folder": "cattle-wsu", "boxes": boxes}), "")
+        self.assertEqual(label_text({"folder": "sheep-inat", "boxes": ""}), "")
+
+    def test_american_training_file_lists_both_sets(self):
+        text = data_yaml("  0: coyote\n", ["sheep-inat"])
+        self.assertIn("train:\n  - images/train\n  - ../american/train\n", text)
+        self.assertIn("val:\n  - images/val\n  - ../american/val/sheep-inat\nnames:\n  0: coyote\n", text)
+
+    def test_new_visit_starts_after_a_quiet_minute(self):
+        times = {"a": "00:00", "b": "00:50", "c": "01:40", "d": "02:50"}
+        images = [{"id": i, "location": "cam", "datetime": f"2020-01-01T10:{t}"} for i, t in times.items()]
+        add_visits(images)
+        self.assertEqual([im["seq_id"] for im in images], ["a", "a", "a", "d"])
+
+    def test_whole_visits_keeps_all_photos_of_a_visit(self):
+        images = [image(f"{v}{i}", f"cam{v}", v) for v in "xyz" for i in range(3)]
+        chosen = whole_visits(images, 2, random.Random(1))
+        self.assertEqual(sorted(Counter(im["seq_id"] for im in chosen).values()), [3, 3])
+
+    def test_split_groups_puts_most_cameras_in_training(self):
+        n = Counter(split_groups(range(1000), random.Random(1)).values())
+        self.assertAlmostEqual(n["train"], 700, delta=1)
+        self.assertAlmostEqual(n["val"], 100, delta=1)
+        self.assertEqual(n["test"], 200)
+
+    def test_visits_without_a_visible_animal_are_dropped(self):
+        rows = [{"visit": v, "file": f"{v}{i}"} for v in ("seen", "blank", "known") for i in range(2)]
+        best = {"seen0": 0.0, "seen1": 0.4, "blank0": 0.0, "blank1": 0.1}  # "known" was not checked
+        self.assertEqual({r["visit"] for r in drop_blank_visits(rows, best)}, {"seen", "known"})
+
+    def test_a_photographer_stays_in_the_test_split(self):
+        rows = [{"split": s, "camera": c} for s, c in (("train", "ann"), ("test", "ann"), ("val", "bob"), ("train", "cy"))]
+        self.assertEqual([(r["split"], r["camera"]) for r in keep_in_one_split(rows)],
+                         [("test", "ann"), ("val", "bob"), ("train", "cy")])
+
+    def test_american_list_never_shares_a_camera_or_visit_between_splits(self):
+        with open(LIST, encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        for field in ("camera", "visit", "url"):
+            splits = {}
+            for r in rows:
+                splits.setdefault((r["folder"].split("-")[1], r[field]), set()).add(r["split"])
+            self.assertEqual([k for k, v in splits.items() if len(v) > 1], [], field)
 
 
 if __name__ == "__main__":
