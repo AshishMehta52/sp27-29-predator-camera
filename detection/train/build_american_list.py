@@ -82,13 +82,13 @@ def make_rows(split, folder, images, url, boxes):
     return rows
 
 
-def whole_visits(images, n, rng):
-    """All photos (at most MAX_FRAMES) of up to n visits, spread over cameras."""
+def whole_visits(images, n, rng, most=MAX_FRAMES):
+    """All photos (at most `most`) of up to n visits, spread over cameras."""
     visits = defaultdict(list)
     for im in images:
         visits[im["seq_id"]].append(im)
     return [im for first in pick(images, n, rng)
-            for im in sorted(visits[first["seq_id"]], key=lambda im: im["id"])[:MAX_FRAMES]]
+            for im in sorted(visits[first["seq_id"]], key=lambda im: im["id"])[:most]]
 
 
 def read_json(path):
@@ -216,12 +216,12 @@ def inaturalist(root, rng):
     return keep_in_one_split(rows)  # some people photographed both sheep and goats
 
 
-def save(rows):
-    with open(LIST, "w", encoding="utf-8", newline="") as f:
+def save(rows, path=LIST):
+    with open(path, "w", encoding="utf-8", newline="") as f:
         w = csv.DictWriter(f, FIELDS, lineterminator="\n")
         w.writeheader()
         w.writerows(sorted(rows, key=lambda r: (r["split"], r["folder"], r["file"])))
-    print(f"{len(rows)} photos in {LIST}")
+    print(f"{len(rows)} photos in {path}")
 
 
 def drop_blank_visits(rows, best):
@@ -230,18 +230,20 @@ def drop_blank_visits(rows, best):
     return [r for r in rows if r["visit"] in seen]
 
 
-def draw_boxes(root, max_gb, model_path):
+def draw_boxes(root, max_gb, model_path, path=LIST):
     """Download everything, then fill in the boxes marked UNKNOWN. Drops unclear training photos."""
     from ultralytics import YOLO
 
-    with open(LIST, encoding="utf-8", newline="") as f:
-        rows = download(list(csv.DictReader(f)), root, max_gb)
+    with open(path, encoding="utf-8", newline="") as f:
+        rows = list(csv.DictReader(f))
+    random.Random(29).shuffle(rows)  # so that stopping early still leaves a balanced set
+    rows = download(rows, root, max_gb)
     model, kept, best = YOLO(model_path), [], {}
     print(f"Drawing boxes on {sum(r['boxes'] == UNKNOWN for r in rows)} photos...", flush=True)
     for r in rows:
         if r["boxes"] == UNKNOWN:
-            path = root / "american" / folder_of(r) / r["file"]
-            pred = model.predict(str(path), imgsz=960, conf=MAYBE, verbose=False)[0]
+            photo = root / "american" / folder_of(r) / r["file"]
+            pred = model.predict(str(photo), imgsz=960, conf=MAYBE, verbose=False)[0]
             animals = [(c, b) for c, k, b in zip(pred.boxes.conf.tolist(), pred.boxes.cls.tolist(),
                                                  pred.boxes.xywhn.tolist()) if pred.names[int(k)] == "animal"]
             best[r["file"]] = max((c for c, _ in animals), default=0)
@@ -253,7 +255,7 @@ def draw_boxes(root, max_gb, model_path):
             r["boxes"] = json.dumps([[round(x - w / 2, 4), round(y - h / 2, 4), round(w, 4), round(h, 4)]
                                      for c, (x, y, w, h) in animals if c >= SURE])
         kept.append(r)
-    save(drop_blank_visits(kept, best))
+    save(drop_blank_visits(kept, best), path)
 
 
 def main(argv=None):

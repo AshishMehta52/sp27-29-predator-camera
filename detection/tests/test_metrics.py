@@ -4,7 +4,7 @@ import sys
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from metrics import ImageResult, by_group, by_visit, is_target_group, pct, score  # noqa: E402
+from metrics import ImageResult, by_animal, by_group, by_visit, is_target_group, pct, score  # noqa: E402
 
 
 def r(group, has_target, s):
@@ -51,9 +51,17 @@ class MetricsTest(unittest.TestCase):
 
     def test_color_and_infrared_folders_both_count_as_the_target(self):
         for group in ("coyote", "coyote-color", "coyote-infrared"):
-            self.assertTrue(is_target_group(group, "coyote"))
+            self.assertTrue(is_target_group(group, {"coyote"}))
         for group in ("sheep", "dog-infrared", "coyotelike"):
-            self.assertFalse(is_target_group(group, "coyote"))
+            self.assertFalse(is_target_group(group, {"coyote"}))
+        self.assertTrue(is_target_group("mountain_lion-idaho", {"wolf", "mountain lion"}))
+
+    def test_a_wolf_called_a_coyote_is_caught_but_not_named(self):
+        def wolf(label, s):
+            return ImageResult("wolf-idaho/x.jpg", "wolf-idaho", True, s, label)
+        results = [wolf("wolf", 0.9), wolf("coyote", 0.8), wolf("wolf", 0.3), wolf("", 0.0),
+                   ImageResult("sheep/x.jpg", "sheep", False, 0.9, "wolf")]
+        self.assertEqual(by_animal(results, 0.5), {"wolf": (2, 1, 4)})
 
     def test_by_group(self):
         groups = by_group(RESULTS, 0.5)

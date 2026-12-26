@@ -14,11 +14,12 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
 | `metrics.py` | The math behind those numbers (no third-party libraries) |
 | `train/prepare_dataset.py` | Downloads and prepares the coyote training, validation and test images |
-| `train/prepare_american.py` | Adds American coyote and livestock photos, for training and testing |
-| `train/american_photos.csv` | The list of those photos: address, split, boxes, and credit where needed |
-| `train/build_american_list.py` | How that list was made (not needed for training) |
+| `train/prepare_american.py` | Adds American photos of predators and livestock, for training and testing |
+| `train/american_photos.csv` | The list of coyote and livestock photos: address, split, boxes, and credit where needed |
+| `train/predator_photos.csv` | The same for ten more animals that attack livestock |
+| `train/build_american_list.py`, `build_predator_list.py` | How those lists were made (not needed for training) |
 | `train/prepare_livestock.py` | Downloads livestock photos from Kenya, for an extra false-alarm test only |
-| `train/train.py` | Trains the coyote model from the stock one |
+| `train/train.py` | Trains our model from the stock one |
 | `train/train_colab.ipynb` | Notebook that downloads the photos, trains and measures the model on a free Google Colab GPU |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
 | `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py` and the dataset scripts |
@@ -57,7 +58,7 @@ Useful options (`--help` lists all):
 | `--conf` | 0.5 | Confidence a detection needs in each frame |
 | `--frames` | 5 | Frames in a row needed to confirm |
 | `--cooldown` | 60 | Seconds before the same animal can alert again |
-| `--watch` | coyote, fox, bobcat, wolf, bear, raccoon | Labels that may become events |
+| `--watch` | coyote, wolf, mountain lion, bear, fox, bobcat, raccoon, hog, opossum, skunk | Labels that may become events |
 | `--predators` | coyote | Labels that set off the deterrent |
 | `--imgsz` | 640 | Model input size; try 320 on the Pi for speed |
 | `--rename` | none | Test-only label swap, e.g. `sheep=coyote` (see below) |
@@ -140,7 +141,8 @@ python detection\train\prepare_american.py --root C:\Users\<you>\datasets\predat
 ```
 
 Our first model learned coyotes from only 30 cameras and had never seen a farm animal. This adds
-6,078 photos (about 6 GB to download, 2 GB once shrunk), all taken in the USA:
+about 13,000 photos (about 15 GB to download, 2.3 GB once shrunk), all taken in the USA. First,
+6,078 photos of coyotes, foxes and livestock (`american_photos.csv`):
 
 | Photos (visits) | Training | Validation | Test |
 |---|---|---|---|
@@ -171,6 +173,37 @@ CDLA-Permissive 1.0; [iNaturalist](https://www.inaturalist.org) (sheep and goats
 photographer is credited in `american_photos.csv`. Many of those photos allow **non-commercial use
 only**, so leave them out if this ever becomes a product.
 
+### Ten more animals (`predator_photos.csv`)
+
+Coyotes cause the most sheep losses in the USA, then dogs, then mountain lions, but they aren't the
+only danger. This list adds 6,878 photos, and training gets 851 new cameras. The rules are the same:
+
+| Photos (visits) | Training | Validation | Test |
+|---|---|---|---|
+| Wolf | 490 | 132 (44) | 349 (118) |
+| Mountain lion | 611 | 113 (40) | 284 (100) |
+| Bear | 528 | 105 (39) | 238 (84) |
+| Bobcat | 492 | 78 (29) | 207 (80) |
+| Fox | 470 | 29 (15) | 83 (40) |
+| Raccoon | 311 | 74 (30) | 180 (79) |
+| Hog | 369 | 54 (20) | 200 (78) |
+| Opossum | 314 | 34 (15) | 108 (50) |
+| Skunk | 378 | 37 (15) | 94 (48) |
+| Dog | 400 | 31 (15) | 85 (40) |
+
+- **Dogs** are in training so the model can tell them from wolves and coyotes. They are still never
+  reported: a camera can't tell a stray from the farm's own guard dog.
+- **Not included:** grizzly bears and eagles. None of the photo sets we use has labels for them.
+- **Limits:** opossums and skunks are tested only in California, and wolves only in Idaho and
+  Washington. All bears are black bears.
+
+Sources: WSU Lynx and Felidae as above; [NACTI](https://lila.science/datasets/nacti) (USDA),
+[ENA24](https://lila.science/datasets/ena24detection) and
+[Oregon Critters](https://lila.science/datasets/oregon-critters), all CDLA-Permissive 1.0;
+[AMMonitor](https://lila.science/datasets/ammonitor-camera-traps) (Northeast), public domain;
+[Idaho Camera Traps](https://lila.science/datasets/idaho-camera-traps), from the Idaho Department of
+Fish and Game: fine for publications with credit, but **the photos may not be sold**.
+
 ## Train the model (`train/train_colab.ipynb`)
 
 Training needs an NVIDIA GPU, so we use a free one from Google Colab:
@@ -179,12 +212,12 @@ Training needs an NVIDIA GPU, so we use a free one from Google Colab:
    [train_colab.ipynb in Colab](https://colab.research.google.com/github/AshishMehta52/sp27-29-predator-camera/blob/main/detection/train/train_colab.ipynb)
    (it must be pushed to GitHub first).
 2. Choose **Runtime > Change runtime type > T4 GPU**.
-3. Run the cells from top to bottom. The last one downloads `coyote-american.pt`.
-4. Save it in `detection\models\`, next to the first model (`coyote.pt`). Git ignores model files, so share it another way.
+3. Run the cells from top to bottom. The last one downloads `predators-results.zip`.
+4. Save the `predators.pt` in it in `detection\models\`, next to the coyote models. Git ignores model files, so share it another way.
 5. Try it, now without `--rename`:
 
 ```
-python detection\detect.py --source photo.jpg --model detection\models\coyote-american.pt
+python detection\detect.py --source photo.jpg --model detection\models\predators.pt
 ```
 
 How it works: `train.py` starts from the stock model, which already knows general shapes, and
@@ -235,23 +268,49 @@ CDLA-Permissive 1.0.
 
 **Our goal: at least 90% of coyote visits found, with at most 5% false alarms.** The camera takes
 several photos as a coyote passes, so one good photo is enough. One bad photo also makes a whole
-visit a false alarm. This is where the first model stands on the American test photos:
+visit a false alarm. The second model (`coyote-american`: `yolo11s`, trained with the American coyote
+and livestock photos, 70 epochs) almost gets there:
 
-| Per visit, confidence 0.5 | First model |
-|---|---|
-| **Coyote visits found** | **78.0%** (429 of 550) |
-| ...Washington / California / Southwest | 87.8% / 80.0% / 75.5% |
-| **False alarms** | **8.7%** (42 of 481) |
-| ...foxes | 35.0% (14 of 40) |
-| ...cattle at night | 10.5% (21 of 200) |
-| ...cattle, other cameras | 3.1% (2 of 65) |
-| ...goats / sheep | 3.4% / 2.3% |
+| Per visit, confidence 0.5 | First model | Second model |
+|---|---|---|
+| **Coyote visits found** | 78.0% (429 of 550) | **89.8%** (494 of 550) |
+| ...Washington / California / Southwest | 87.8% / 80.0% / 75.5% | 98.9% / 100% / 86.2% |
+| **False alarms** | 8.7% (42 of 481) | **6.7%** (32 of 481) |
+| ...foxes | 35.0% (14 of 40) | 40.0% (16 of 40) |
+| ...cattle at night | 10.5% (21 of 200) | 6.0% (12 of 200) |
+| ...cattle, other cameras | 3.1% (2 of 65) | 1.5% (1 of 65) |
+| ...goats / sheep | 3.4% / 2.3% | 0% / 3.4% |
 
-At confidence 0.65 its false alarms drop to 5.0%, but then it finds only 73.1% of the visits.
-Per single photo it finds 63.0%.
+At confidence 0.65 the second model's false alarms drop to 4.8%, and it finds 87.1% of the visits.
+Per single photo it finds 78.0%. On the 1,300 older test photos it finds 74.5% of the coyotes, but
+false alarms rose from 2.7% to 7.8%, mostly foxes, raccoons and bobcats.
 
 ```
-python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\american\test --model detection\models\coyote.pt
+python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\american\test --model detection\models\coyote-american.pt
+```
+
+**The next goal: at least 90% of the visits of every predator caught**, again with at most 5% false
+alarms. "Caught" means flagged as any predator, because even a wolf called a coyote sets off an
+alert. This is where the second model stands. It knows only coyotes, foxes, bobcats and raccoons:
+
+| Per visit, confidence 0.5 | Caught | Named correctly |
+|---|---|---|
+| Coyote | 91.8% (505 of 550) | 88.2% |
+| Wolf | 90.7% (107 of 118) | 0% |
+| Raccoon | 87.3% (69 of 79) | 21.5% |
+| Fox | 85.0% (68 of 80) | 47.5% |
+| Bobcat | 81.2% (65 of 80) | 20.0% |
+| Mountain lion | 77.0% (77 of 100) | 0% |
+| Opossum | 58.0% (29 of 50) | 0% |
+| Hog | 51.3% (40 of 78) | 0% |
+| Skunk | 47.9% (23 of 48) | 0% |
+| Bear | 28.6% (24 of 84) | 0% |
+| **All predators** | **79.5%** (1,007 of 1,267) | |
+| **False alarms** | **7.7%** (37 of 481) | |
+| ...livestock / dogs | 5.4% / 32.5% | |
+
+```
+python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\american\test --target predators --model detection\models\coyote-american.pt
 ```
 
 ## Measuring accuracy (`evaluate.py`)
@@ -283,6 +342,8 @@ It prints:
   sample, the stock model scored 66.7% accuracy while finding **0%** of the coyotes,
   because most images had no coyote.
 - A **per-folder** breakdown, such as how many sheep images caused a false alarm.
+- With `--target predators`, which looks for every animal on the watch list at once: how often each
+  animal was **caught** (flagged as any predator, which sets off an alert) and **named correctly**.
 - A **threshold sweep**: how the numbers change with `--conf`, to choose the setting.
 
 `--csv` saves one row per image, so you can open the misses and false alarms.
@@ -314,7 +375,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Run the training notebook with the American photos and add the new model's results here.
+1. Run the training notebook with all the animals and add the new model's results here.
    Then get photos of sheep and goats at night, best from a real farm.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.

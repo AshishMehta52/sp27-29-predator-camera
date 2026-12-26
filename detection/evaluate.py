@@ -20,6 +20,11 @@ It prints the detection rate, false-alarm rate, precision and accuracy (the
 design report's metrics), a per-folder breakdown, and how they change with the
 confidence threshold. --csv saves one row per image, to look at what was missed.
 
+To test every predator at once, use --target predators (the watch list in labels.py) or a
+list such as --target "coyote,wolf". An animal then counts as found when it is flagged as ANY
+of them, since that sets off an alert; a table also shows how often the name was right.
+Write a name of two words with "_" in the folder name: mountain_lion/ or mountain_lion-idaho/.
+
 Photos of the same visit can share a name before "__" (visit7__0.jpg, visit7__1.jpg).
 Then the results are also given per visit: a coyote counts as found when at least one
 photo of its visit is flagged, and one flagged photo is also enough for a false alarm.
@@ -37,7 +42,8 @@ from pathlib import Path
 from ultralytics import YOLO
 
 from detect import IMAGE_EXTENSIONS, parse_renames
-from metrics import ImageResult, by_group, by_visit, is_target_group, pct, score
+from labels import DEFAULT_WATCH, parse_labels
+from metrics import ImageResult, by_animal, by_group, by_visit, is_target_group, pct, score
 
 SWEEP = (0.25, 0.35, 0.5, 0.65, 0.8)
 
@@ -47,7 +53,8 @@ def parse_args(argv=None):
     p.add_argument("testset", help="folder with one subfolder per kind of scene")
     p.add_argument("--model", default="yolo11n.pt", help="model weights (default: yolo11n.pt)")
     p.add_argument("--target", default="coyote",
-                   help="label to look for; its subfolder holds the positives (default: coyote)")
+                   help="label to look for; its subfolder holds the positives (default: coyote). "
+                        "Also takes a comma-separated list, or 'predators' for the whole watch list")
     p.add_argument("--conf", type=float, default=0.5, help="threshold for the main results (default: 0.5)")
     p.add_argument("--imgsz", type=int, default=640, help="model input size (default: 640)")
     p.add_argument("--rename", action="append", default=[], metavar="FROM=TO",
@@ -76,6 +83,14 @@ def print_folders(results, conf):
         print(f"  {g:<{width}}  {flagged:>4}/{total:<4} {pct(flagged / total):>7}  {what}")
 
 
+def print_animals(results, conf):
+    animals = by_animal(results, conf)
+    width = max([len(a) for a in animals] + [6])
+    print(f"  {'':<{width}}  caught as any predator   named correctly")
+    for a, (caught, named, total) in animals.items():
+        print(f"  {a:<{width}}  {caught:>5}/{total:<5} {pct(caught / total):>7}   {named:>5}/{total:<5} {pct(named / total):>7}")
+
+
 def print_sweep(results, conf):
     print("  conf   detection  false alarms  precision")
     for t in sorted(set(SWEEP + (conf,))):
@@ -88,7 +103,8 @@ def main(argv=None):
     root = Path(args.testset)
     if not root.is_dir():
         sys.exit(f"Test set folder not found: {root}")
-    target = args.target.strip().lower()
+    wanted = set(DEFAULT_WATCH) if args.target.strip().lower() == "predators" else parse_labels(args.target)
+    target = next(iter(wanted)) if len(wanted) == 1 else "predator"  # the word used in the output
     renames = parse_renames(args.rename)
 
     images = list(find_images(root))
@@ -104,12 +120,13 @@ def main(argv=None):
         # Run once at the lowest threshold; stricter thresholds are applied afterwards.
         pred = model.predict(str(path), imgsz=args.imgsz, conf=lowest, verbose=False)[0]
         infer_s += time.perf_counter() - t0
-        best = 0.0
+        best, best_name = 0.0, ""
         for cls, conf in zip(pred.boxes.cls.tolist(), pred.boxes.conf.tolist()):
             name = pred.names[int(cls)].lower()
-            if renames.get(name, name) == target:
-                best = max(best, conf)
-        results.append(ImageResult(str(path), group, is_target_group(group, target), best))
+            name = renames.get(name, name)
+            if name in wanted and conf > best:
+                best, best_name = conf, name
+        results.append(ImageResult(str(path), group, is_target_group(group, wanted), best, best_name))
         if i % 50 == 0:
             print(f"  {i}/{len(images)} images...", flush=True)
 
@@ -130,6 +147,10 @@ def main(argv=None):
     print(f"  Precision        {s.tp:>4}/{s.tp + s.fp:<4} {pct(s.precision):>7}   alerts that were real")
     print(f"  Accuracy         {s.tp + s.tn:>4}/{len(results):<4} {pct(s.accuracy):>7}   images judged correctly")
 
+    if len(wanted) > 1:
+        print("\nBy animal:")
+        print_animals(results, args.conf)
+
     print("\nBy folder:")
     print_folders(results, args.conf)
 
@@ -143,6 +164,8 @@ def main(argv=None):
         print(f"  Detection rate   {v.tp:>4}/{v.positives:<4} {pct(v.detection_rate):>7}   {target} visits found")
         print(f"  False-alarm rate {v.fp:>4}/{v.negatives:<4} {pct(v.false_alarm_rate):>7}   "
               f"visits without a {target} that were flagged")
+        if len(wanted) > 1:
+            print_animals(visits, args.conf)
         print_folders(visits, args.conf)
         print("Threshold sweep per visit:")
         print_sweep(visits, args.conf)
@@ -153,10 +176,10 @@ def main(argv=None):
         with open(args.csv, "w", newline="", encoding="utf-8") as f:
             w = csv.writer(f)
             w.writerow(["path", "folder", f"has_{target}", f"best_{target}_confidence",
-                        f"flagged_at_{args.conf:.2f}", "correct"])
+                        f"flagged_at_{args.conf:.2f}", "correct", "called"])
             for r in results:
                 flagged = r.score >= args.conf
-                w.writerow([r.path, r.group, r.has_target, f"{r.score:.3f}", flagged, flagged == r.has_target])
+                w.writerow([r.path, r.group, r.has_target, f"{r.score:.3f}", flagged, flagged == r.has_target, r.label])
         print(f"Per-image results saved to {args.csv}")
 
 

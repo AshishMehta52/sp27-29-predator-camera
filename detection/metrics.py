@@ -29,6 +29,7 @@ class ImageResult:
     group: str         # test-set subfolder, e.g. "coyote", "sheep", "night-empty"
     has_target: bool   # ground truth: is there a coyote in this image?
     score: float       # highest coyote confidence the model gave (0 if none)
+    label: str = ""    # the animal that got this score, when several are looked for
 
 
 @dataclass
@@ -67,9 +68,14 @@ def _ratio(num: int, den: int) -> Optional[float]:
     return num / den if den else None
 
 
-def is_target_group(group: str, target: str) -> bool:
-    """'coyote' and 'coyote-infrared' hold coyotes; 'sheep' and 'coyotes-none' don't."""
-    return group == target or group.startswith(target + "-")
+def animal_of(group: str) -> str:
+    """'coyote-infrared' -> 'coyote', 'mountain_lion-idaho' -> 'mountain lion'"""
+    return group.split("-")[0].replace("_", " ")
+
+
+def is_target_group(group: str, targets: Iterable[str]) -> bool:
+    """Does this folder hold one of the animals we look for?"""
+    return animal_of(group) in targets
 
 
 def score(results: Iterable[ImageResult], threshold: float) -> Scores:
@@ -106,6 +112,22 @@ def by_visit(results: Iterable[ImageResult]) -> List[ImageResult]:
         if key not in best or r.score > best[key].score:
             best[key] = r
     return list(best.values())
+
+
+def by_animal(results: Iterable[ImageResult], threshold: float) -> Dict[str, Tuple[int, int, int]]:
+    """For the animals we look for: animal -> (caught, named correctly, total).
+
+    A wolf that the model calls a coyote is caught (it sets off an alert) but not named correctly.
+    """
+    out: Dict[str, List[int]] = {}
+    for r in results:
+        if r.has_target:
+            entry = out.setdefault(animal_of(r.group), [0, 0, 0])
+            caught = r.score >= threshold
+            entry[0] += caught
+            entry[1] += caught and r.label == animal_of(r.group)
+            entry[2] += 1
+    return {a: tuple(out[a]) for a in sorted(out)}
 
 
 def pct(value: Optional[float]) -> str:

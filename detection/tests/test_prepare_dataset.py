@@ -8,8 +8,9 @@ from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
 from build_american_list import add_visits, drop_blank_visits, keep_in_one_split, split_groups, whole_visits  # noqa: E402
-from prepare_american import LIST, data_yaml, label_text  # noqa: E402
-from prepare_dataset import assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
+from build_predator_list import number_visits  # noqa: E402
+from prepare_american import ALL_CLASSES, LIST, PREDATORS, data_yaml, label_text  # noqa: E402
+from prepare_dataset import CLASSES, assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
 from prepare_livestock import livestock_images  # noqa: E402
 
 
@@ -93,13 +94,21 @@ class PrepareDatasetTest(unittest.TestCase):
         boxes = "[[0.1, 0.2, 0.2, 0.4]]"
         self.assertEqual(label_text({"folder": "coyote-wsu", "boxes": boxes}), "0 0.20000 0.40000 0.20000 0.40000\n")
         self.assertEqual(label_text({"folder": "fox-felidae", "boxes": boxes})[:2], "1 ")
+        self.assertEqual(label_text({"folder": "mountain_lion-wsu", "boxes": boxes})[:2], "9 ")
         self.assertEqual(label_text({"folder": "cattle-wsu", "boxes": boxes}), "")
         self.assertEqual(label_text({"folder": "sheep-inat", "boxes": ""}), "")
 
     def test_american_training_file_lists_both_sets(self):
-        text = data_yaml("  0: coyote\n", ["sheep-inat"])
+        text = data_yaml(["sheep-inat"])
         self.assertIn("train:\n  - images/train\n  - ../american/train\n", text)
         self.assertIn("val:\n  - images/val\n  - ../american/val/sheep-inat\nnames:\n  0: coyote\n", text)
+        self.assertIn("  8: wolf\n", text)
+        self.assertEqual(ALL_CLASSES[:len(CLASSES)], CLASSES)  # older label files use these numbers
+
+    def test_photos_without_a_time_are_grouped_by_file_number(self):
+        images = [{"id": n, "location": "cam", "file_name": f"cam_{n:04}.JPG"} for n in (1, 2, 3, 9, 10)]
+        number_visits(images)
+        self.assertEqual([im["seq_id"] for im in images], [1, 1, 1, 9, 9])
 
     def test_new_visit_starts_after_a_quiet_minute(self):
         times = {"a": "00:00", "b": "00:50", "c": "01:40", "d": "02:50"}
@@ -128,9 +137,13 @@ class PrepareDatasetTest(unittest.TestCase):
         self.assertEqual([(r["split"], r["camera"]) for r in keep_in_one_split(rows)],
                          [("test", "ann"), ("val", "bob"), ("train", "cy")])
 
-    def test_american_list_never_shares_a_camera_or_visit_between_splits(self):
-        with open(LIST, encoding="utf-8", newline="") as f:
-            rows = list(csv.DictReader(f))
+    def test_photo_lists_never_share_a_camera_or_visit_between_splits(self):
+        rows = []
+        for path in (LIST, PREDATORS):
+            with open(path, encoding="utf-8", newline="") as f:
+                rows += csv.DictReader(f)
+        for r in rows:  # the two lists write WSU and Felidae cameras differently
+            r["camera"] = r["camera"].removeprefix(r["folder"].split("-")[1] + "-")
         for field in ("camera", "visit", "url"):
             splits = {}
             for r in rows:

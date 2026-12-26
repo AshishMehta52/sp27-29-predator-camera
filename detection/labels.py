@@ -13,8 +13,10 @@ Standard library only, so it runs (and is tested) anywhere.
 from typing import Iterable, Set, Tuple
 
 # Wild predators of sheep, goats and poultry. A stock COCO model knows only "bear";
-# the others need our own trained model.
-DEFAULT_WATCH: Tuple[str, ...] = ("coyote", "fox", "bobcat", "wolf", "bear", "raccoon")
+# the others need our own trained model. Dogs also attack sheep, but a camera can't tell
+# a stray from the farm's own guard dog, so they stay in NEVER_REPORT.
+DEFAULT_WATCH: Tuple[str, ...] = ("coyote", "wolf", "mountain lion", "bear", "fox", "bobcat", "raccoon", "hog",
+                                  "opossum", "skunk")
 
 # Livestock, pets, guard dogs and people: never an event.
 NEVER_REPORT = frozenset({

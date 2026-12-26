@@ -1,7 +1,8 @@
-"""Add American coyote and livestock photos to the coyote dataset.
+"""Add American photos of predators and livestock to the coyote dataset.
 
 Our first model learned coyotes from only 30 cameras and had never seen a farm animal.
-This downloads the photos listed in american_photos.csv. Run prepare_dataset.py first:
+This downloads the photos listed in american_photos.csv (coyotes and livestock) and in
+predator_photos.csv (wolves, mountain lions, bears and seven more). Run prepare_dataset.py first:
 
     python detection/train/prepare_american.py --root C:/Users/<you>/datasets/predator-camera
 
@@ -19,9 +20,9 @@ of its visit shows it. That is closest to how our camera works.
 Livestock has an empty label file, which tells the model that nothing in the photo is an
 animal it should report. No camera (or iNaturalist photographer) is in two splits.
 
-american_photos.csv was made by build_american_list.py, which explains the choices. It also
-holds the photographer and license of every iNaturalist photo. Many of those licenses are
-for NON-COMMERCIAL use only.
+The lists were made by build_american_list.py and build_predator_list.py, which explain the
+choices. american_photos.csv also holds the photographer and license of every iNaturalist photo. Many of those licenses are
+for NON-COMMERCIAL use only, and the Idaho photos may not be sold.
 """
 import argparse
 import csv
@@ -33,7 +34,11 @@ from pathlib import Path
 
 from prepare_dataset import CLASSES, fetch
 
-LIST = Path(__file__).with_name("american_photos.csv")
+LIST = Path(__file__).with_name("american_photos.csv")        # coyotes and livestock
+PREDATORS = Path(__file__).with_name("predator_photos.csv")   # ten more animals that attack livestock
+
+# The first eight keep their numbers, so the older label files stay valid.
+ALL_CLASSES = CLASSES + ["wolf", "mountain lion", "bear", "hog", "opossum", "skunk"]
 
 
 def folder_of(row):
@@ -41,16 +46,22 @@ def folder_of(row):
     return Path("train") if row["split"] == "train" else Path(row["split"]) / row["folder"]
 
 
+def animal_of(folder):
+    """'mountain_lion-idaho' -> 'mountain lion'"""
+    return folder.split("-")[0].replace("_", " ")
+
+
 def label_text(row):
     """YOLO label file for a row. `boxes` holds [x, y, w, h] lists as fractions of the photo."""
-    animal = row["folder"].split("-")[0]
-    if animal not in CLASSES:  # livestock: no boxes
+    animal = animal_of(row["folder"])
+    if animal not in ALL_CLASSES:  # livestock: no boxes
         return ""
-    return "".join(f"{CLASSES.index(animal)} {x + w / 2:.5f} {y + h / 2:.5f} {w:.5f} {h:.5f}\n"
+    return "".join(f"{ALL_CLASSES.index(animal)} {x + w / 2:.5f} {y + h / 2:.5f} {w:.5f} {h:.5f}\n"
                    for x, y, w, h in json.loads(row["boxes"] or "[]"))
 
 
-def data_yaml(names, val_folders):
+def data_yaml(val_folders):
+    names = "".join(f"  {i}: {c}\n" for i, c in enumerate(ALL_CLASSES))
     val = "".join(f"  - ../american/val/{f}\n" for f in val_folders)
     return f"train:\n  - images/train\n  - ../american/train\nval:\n  - images/val\n{val}names:\n{names}"
 
@@ -94,15 +105,17 @@ def download(rows, root, max_gb):
 
 
 def main(argv=None):
-    p = argparse.ArgumentParser(description="Add American coyote and livestock photos.")
+    p = argparse.ArgumentParser(description="Add American photos of predators and livestock.")
     p.add_argument("--root", required=True, help="same folder as prepare_dataset.py")
-    p.add_argument("--max-gb", type=float, default=6.5, help="stop downloading after this much (default: 6.5)")
+    p.add_argument("--max-gb", type=float, default=18, help="stop downloading after this much (default: 18)")
     args = p.parse_args(argv)
     root = Path(args.root)
     if not (root / "yolo" / "data.yaml").exists():
         sys.exit(f"No coyote dataset in {root}. Run prepare_dataset.py first.")
-    with open(LIST, encoding="utf-8", newline="") as f:
-        rows = list(csv.DictReader(f))
+    rows = []
+    for path in (LIST, PREDATORS):
+        with open(path, encoding="utf-8", newline="") as f:
+            rows += csv.DictReader(f)
 
     done = download(rows, root, args.max_gb)
     if len(done) < 0.9 * len(rows):
@@ -120,16 +133,15 @@ def main(argv=None):
 
     # coyote-caltech is left out: those photos are already in yolo/images/val.
     val = sorted({r["folder"] for r in rows if r["split"] == "val"} - {"coyote-caltech"})
-    names = (root / "yolo" / "data.yaml").read_text(encoding="utf-8").split("names:\n")[1]
-    (root / "yolo" / "data-american.yaml").write_text(data_yaml(names, val), encoding="utf-8")
+    (root / "yolo" / "data-american.yaml").write_text(data_yaml(val), encoding="utf-8")
 
-    print(f"\n{'photos (visits)':18}" + "".join(f"{s:>14}" for s in ("train", "val", "test")))
+    print(f"\n{'photos (visits)':24}" + "".join(f"{s:>14}" for s in ("train", "val", "test")))
     for folder in sorted({r["folder"] for r in done}):
         cells = []
         for split in ("train", "val", "test"):
             mine = [r for r in done if r["folder"] == folder and r["split"] == split]
             cells.append(f"{len(mine)} ({len({r['visit'] for r in mine})})")
-        print(f"{folder:18}" + "".join(f"{c:>14}" for c in cells))
+        print(f"{folder:24}" + "".join(f"{c:>14}" for c in cells))
 
 
 if __name__ == "__main__":
