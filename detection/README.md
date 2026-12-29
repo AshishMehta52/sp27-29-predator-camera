@@ -140,6 +140,9 @@ G. Van Horn, P. Perona, "Recognition in Terra Incognita," ECCV 2018.
 python detection\train\prepare_american.py --root C:\Users\<you>\datasets\predator-camera
 ```
 
+Add `--skip-test` to leave out the 3,941 test photos until the final test. The Colab notebook does
+this, so that more of the free GPU time goes to training.
+
 Our first model learned coyotes from only 30 cameras and had never seen a farm animal. This adds
 about 14,200 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in the USA. First,
 7,354 photos of coyotes, foxes and livestock (`american_photos.csv`):

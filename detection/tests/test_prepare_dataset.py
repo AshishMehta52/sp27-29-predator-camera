@@ -12,7 +12,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
 from build_american_list import (add_visits, drop_blank_visits, keep_in_one_split, night_cattle,  # noqa: E402
                                  split_groups, whole_visits)
 from build_predator_list import number_visits  # noqa: E402
-from prepare_american import ALL_CLASSES, LIST, PREDATORS, animal_of, data_yaml, label_text  # noqa: E402
+from prepare_american import ALL_CLASSES, LIST, PREDATORS, animal_of, data_yaml, label_text, rows_to_fetch  # noqa: E402
 from prepare_dataset import CLASSES, assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
 from prepare_livestock import livestock_images  # noqa: E402
 
@@ -100,6 +100,11 @@ class PrepareDatasetTest(unittest.TestCase):
         self.assertEqual(label_text({"folder": "mountain_lion-wsu", "boxes": boxes})[:2], "9 ")
         self.assertEqual(label_text({"folder": "cattle-wsu", "boxes": boxes})[:3], "14 ")
         self.assertEqual(label_text({"folder": "sheep-inat", "boxes": ""}), "")
+
+    def test_skip_test_leaves_out_only_the_test_photos(self):
+        rows = [{"split": s} for s in ("train", "val", "test")]
+        self.assertEqual([r["split"] for r in rows_to_fetch(rows, skip_test=True)], ["train", "val"])
+        self.assertEqual(rows_to_fetch(rows, skip_test=False), rows)
 
     def test_american_training_file_lists_both_sets(self):
         text = data_yaml(["sheep-inat"])

@@ -53,6 +53,11 @@ def animal_of(folder):
     return folder.split("-")[0].replace("_", " ")
 
 
+def rows_to_fetch(rows, skip_test):
+    """Training never uses the test photos, so they can wait until the final test."""
+    return [r for r in rows if not (skip_test and r["split"] == "test")]
+
+
 def label_text(row):
     """YOLO label file for a row. `boxes` holds [x, y, w, h] lists as fractions of the photo."""
     animal = ALL_CLASSES.index(animal_of(row["folder"]))
@@ -93,7 +98,7 @@ def download(rows, root, max_gb):
     for folder in {folder_of(r) for r in rows}:
         (root / "american" / folder).mkdir(parents=True, exist_ok=True)
     done = []
-    with ThreadPoolExecutor(max_workers=16) as pool:
+    with ThreadPoolExecutor(max_workers=32) as pool:
         for i, row in enumerate(pool.map(work, rows), 1):
             if row:
                 done.append(row)
@@ -108,6 +113,8 @@ def main(argv=None):
     p = argparse.ArgumentParser(description="Add American photos of predators and livestock.")
     p.add_argument("--root", required=True, help="same folder as prepare_dataset.py")
     p.add_argument("--max-gb", type=float, default=18, help="stop downloading after this much (default: 18)")
+    p.add_argument("--skip-test", action="store_true",
+                   help="leave out the test photos for now; run again without this before the final test")
     args = p.parse_args(argv)
     root = Path(args.root)
     if not (root / "yolo" / "data.yaml").exists():
@@ -117,8 +124,9 @@ def main(argv=None):
         with open(path, encoding="utf-8", newline="") as f:
             rows += csv.DictReader(f)
 
-    done = download(rows, root, args.max_gb)
-    if len(done) < 0.9 * len(rows):
+    fetching = rows_to_fetch(rows, args.skip_test)
+    done = download(fetching, root, args.max_gb)
+    if len(done) < 0.9 * len(fetching):
         sys.exit("More than 10% of the photos are missing. Run this again before training.")
 
     # Remove photos from an older list, then write the label files.
