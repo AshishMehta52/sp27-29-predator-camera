@@ -4,10 +4,13 @@ It is kept to show how the photos were chosen. prepare_american.py downloads the
 
     python detection/train/build_american_list.py --root <dataset folder> select
     python detection/train/build_american_list.py --root <dataset folder> boxes
+    python detection/train/build_american_list.py --root <dataset folder> night
 
 "select" picks the photos and needs wsu-lynx.zip, wsu-lynx-boxes.zip and felidae.zip in
 labels/ (links below). "boxes" downloads them and draws the missing boxes with MegaDetector,
 an animal finder that says WHERE an animal is; the species comes from the dataset's own label.
+"night" adds more Washington cattle from between 7 pm and 6 am. We ran it once, after the third
+model called cows hogs at night. Summer evenings are still light there, so only a third are infrared.
 
 Rules, as in prepare_dataset.py: splits are by camera, training gets one photo per visit, and
 photos are spread over cameras. Validation and test get every photo of a visit.
@@ -49,6 +52,7 @@ FELIDAE = {"coyote-felidae": ("coyote", 700, 25, 60), "fox-felidae": ("gray fox"
 INAT = {"sheep-inat": ("Ovis aries", 550, 50, 100), "goat-inat": ("Capra hircus", 550, 50, 100)}
 CALTECH_EXTRA = 200  # few: the visits left over come from only 2 cameras
 NIGHT_COWS = 200
+MORE_CATTLE = {"train": 500, "val": 60}  # visits added by "night"
 
 
 def split_groups(groups, rng, test=0.2, val=0.1):
@@ -165,6 +169,31 @@ def wsu(root, rng):
     return rows
 
 
+def night_cattle(root, old, first=19, last=6, wanted=MORE_CATTLE):
+    """More Washington cattle photographed from hour `first` to hour `last`, from visits not in `old`."""
+    rng, used, rows = random.Random(29), {r["visit"] for r in old}, []
+    found = {im["file"]: [(d["conf"], d["bbox"]) for d in im.get("detections") or [] if d["category"] == "1"]
+             for im in read_json(root / "labels" / "wsu-lynx-boxes.zip")["images"]}
+    images = only_label(read_json(root / "labels" / "wsu-lynx.zip"))
+    cameras = split_groups([im["location"] for v in images.values() for im in v], random.Random(29))  # as in wsu()
+    best = lambda im: max((c for c, _ in found.get(im["id"], [])), default=0)
+    at_night = [im for im in images["domestic cattle"] if not last <= int(im["datetime"][11:13]) < first
+                and "wsu-" + hashlib.sha1(str(im["seq_id"]).encode()).hexdigest()[:12] not in used]
+    for split, n in wanted.items():
+        pool = [im for im in at_night if cameras[im["location"]] == split]
+        if split == "train":
+            pool = [im for im in pool if best(im) >= SURE
+                    and not any(MAYBE < c < SURE for c, _ in found.get(im["id"], []))]
+            chosen = pick(pool, n, rng)
+        else:
+            seen = {im["seq_id"] for im in pool if best(im) >= MAYBE}
+            chosen = whole_visits([im for im in pool if im["seq_id"] in seen], n, rng)
+        rows += make_rows(split, "cattle-wsu", chosen,
+                          lambda im: f"{BASE}/wsu-lynx/" + urllib.parse.quote(im["file_name"]),
+                          lambda im: json.dumps([b for c, b in found.get(im["id"], []) if c >= SURE]))
+    return rows
+
+
 def felidae(root, rng):
     images = only_label(read_json(root / "labels" / "felidae.zip"))
     cameras = split_groups([im["location"] for v in images.values() for im in v], rng)
@@ -260,13 +289,17 @@ def draw_boxes(root, max_gb, model_path, path=LIST):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description="Choose the American photos.")
-    p.add_argument("step", choices=["select", "boxes"])
+    p.add_argument("step", choices=["select", "boxes", "night"])
     p.add_argument("--root", required=True, help="same folder as prepare_dataset.py")
     p.add_argument("--max-gb", type=float, default=6.4, help="stop downloading after this much")
     args = p.parse_args(argv)
     root = Path(args.root)
     if args.step == "boxes":
         return draw_boxes(root, args.max_gb, root / "tools" / "md_v1000.0.0-sorrel.pt")
+    if args.step == "night":
+        with open(LIST, encoding="utf-8", newline="") as f:
+            old = list(csv.DictReader(f))
+        return save(old + night_cattle(root, old))
     rows = []
     for source in (caltech, wsu, felidae, inaturalist):
         new = source(root, random.Random(29))

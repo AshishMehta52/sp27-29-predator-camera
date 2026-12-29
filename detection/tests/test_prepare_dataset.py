@@ -5,9 +5,12 @@ import random
 import sys
 import unittest
 from collections import Counter
+from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
-from build_american_list import add_visits, drop_blank_visits, keep_in_one_split, split_groups, whole_visits  # noqa: E402
+from build_american_list import (add_visits, drop_blank_visits, keep_in_one_split, night_cattle,  # noqa: E402
+                                 split_groups, whole_visits)
 from build_predator_list import number_visits  # noqa: E402
 from prepare_american import ALL_CLASSES, LIST, PREDATORS, animal_of, data_yaml, label_text  # noqa: E402
 from prepare_dataset import CLASSES, assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
@@ -120,6 +123,21 @@ class PrepareDatasetTest(unittest.TestCase):
         images = [image(f"{v}{i}", f"cam{v}", v) for v in "xyz" for i in range(3)]
         chosen = whole_visits(images, 2, random.Random(1))
         self.assertEqual(sorted(Counter(im["seq_id"] for im in chosen).values()), [3, 3])
+
+    def test_night_cattle_skips_daytime_unclear_and_used_visits(self):
+        hours = {"night": 23, "day": 12, "unclear": 1, "early": 5}
+        labels = {"categories": [{"id": 1, "name": "domestic cattle"}],
+                  "annotations": [{"image_id": v, "category_id": 1} for v in hours],
+                  "images": [{"id": v, "file_name": v + ".jpg", "location": "cam", "seq_id": v,
+                              "datetime": f"2017-08-10T{h:02}:00:00"} for v, h in hours.items()]}
+        boxes = {"images": [{"file": v, "detections": [{"category": "1", "bbox": [0, 0, 1, 1],
+                                                        "conf": 0.3 if v == "unclear" else 0.9}]} for v in hours]}
+        read = lambda path: boxes if "boxes" in path.name else labels
+        with mock.patch("build_american_list.read_json", read), \
+             mock.patch("build_american_list.split_groups", lambda groups, rng: {"cam": "train"}):
+            rows = night_cattle(Path("."), [], wanted={"train": 10})
+            self.assertEqual({r["url"].split("/")[-1] for r in rows}, {"night.jpg", "early.jpg"})
+            self.assertEqual(night_cattle(Path("."), rows, wanted={"train": 10}), [])
 
     def test_split_groups_puts_most_cameras_in_training(self):
         n = Counter(split_groups(range(1000), random.Random(1)).values())
