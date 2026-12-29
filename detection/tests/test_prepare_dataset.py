@@ -9,7 +9,7 @@ from collections import Counter
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
 from build_american_list import add_visits, drop_blank_visits, keep_in_one_split, split_groups, whole_visits  # noqa: E402
 from build_predator_list import number_visits  # noqa: E402
-from prepare_american import ALL_CLASSES, LIST, PREDATORS, data_yaml, label_text  # noqa: E402
+from prepare_american import ALL_CLASSES, LIST, PREDATORS, animal_of, data_yaml, label_text  # noqa: E402
 from prepare_dataset import CLASSES, assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
 from prepare_livestock import livestock_images  # noqa: E402
 
@@ -90,12 +90,12 @@ class PrepareDatasetTest(unittest.TestCase):
         found = {animal: [im["id"] for im in images] for animal, images in livestock_images(data).items()}
         self.assertEqual(found, {"cattle": ["cow"], "goat": [], "sheep": ["sheep"]})
 
-    def test_american_labels_have_boxes_only_for_known_animals(self):
+    def test_american_labels_use_the_animals_number(self):
         boxes = "[[0.1, 0.2, 0.2, 0.4]]"
         self.assertEqual(label_text({"folder": "coyote-wsu", "boxes": boxes}), "0 0.20000 0.40000 0.20000 0.40000\n")
         self.assertEqual(label_text({"folder": "fox-felidae", "boxes": boxes})[:2], "1 ")
         self.assertEqual(label_text({"folder": "mountain_lion-wsu", "boxes": boxes})[:2], "9 ")
-        self.assertEqual(label_text({"folder": "cattle-wsu", "boxes": boxes}), "")
+        self.assertEqual(label_text({"folder": "cattle-wsu", "boxes": boxes})[:3], "14 ")
         self.assertEqual(label_text({"folder": "sheep-inat", "boxes": ""}), "")
 
     def test_american_training_file_lists_both_sets(self):
@@ -136,6 +136,14 @@ class PrepareDatasetTest(unittest.TestCase):
         rows = [{"split": s, "camera": c} for s, c in (("train", "ann"), ("test", "ann"), ("val", "bob"), ("train", "cy"))]
         self.assertEqual([(r["split"], r["camera"]) for r in keep_in_one_split(rows)],
                          [("test", "ann"), ("val", "bob"), ("train", "cy")])
+
+    def test_every_listed_animal_has_a_number_and_training_livestock_has_boxes(self):
+        for path in (LIST, PREDATORS):
+            with open(path, encoding="utf-8", newline="") as f:
+                for r in csv.DictReader(f):
+                    self.assertIn(animal_of(r["folder"]), ALL_CLASSES)
+                    if r["split"] == "train" and animal_of(r["folder"]) in ("cattle", "sheep", "goat"):
+                        self.assertNotIn(r["boxes"], ("", "[]"), r["file"])
 
     def test_photo_lists_never_share_a_camera_or_visit_between_splits(self):
         rows = []

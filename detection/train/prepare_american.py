@@ -17,8 +17,10 @@ A visit is one animal passing one camera, often several photos. In val/ and test
 name before "__" is the visit, so evaluate.py can also count a coyote as found when any photo
 of its visit shows it. That is closest to how our camera works.
 
-Livestock has an empty label file, which tells the model that nothing in the photo is an
-animal it should report. No camera (or iNaturalist photographer) is in two splits.
+Cattle, sheep and goats are animals of their own, so the model learns to tell a cow from a
+bear. They are never reported (NEVER_REPORT in labels.py). Our first predator model saw them
+only as "nothing here", and called some cows bears. No camera (or iNaturalist photographer) is
+in two splits.
 
 The lists were made by build_american_list.py and build_predator_list.py, which explain the
 choices. american_photos.csv also holds the photographer and license of every iNaturalist photo. Many of those licenses are
@@ -38,7 +40,7 @@ LIST = Path(__file__).with_name("american_photos.csv")        # coyotes and live
 PREDATORS = Path(__file__).with_name("predator_photos.csv")   # ten more animals that attack livestock
 
 # The first eight keep their numbers, so the older label files stay valid.
-ALL_CLASSES = CLASSES + ["wolf", "mountain lion", "bear", "hog", "opossum", "skunk"]
+ALL_CLASSES = CLASSES + ["wolf", "mountain lion", "bear", "hog", "opossum", "skunk", "cattle", "sheep", "goat"]
 
 
 def folder_of(row):
@@ -53,10 +55,8 @@ def animal_of(folder):
 
 def label_text(row):
     """YOLO label file for a row. `boxes` holds [x, y, w, h] lists as fractions of the photo."""
-    animal = animal_of(row["folder"])
-    if animal not in ALL_CLASSES:  # livestock: no boxes
-        return ""
-    return "".join(f"{ALL_CLASSES.index(animal)} {x + w / 2:.5f} {y + h / 2:.5f} {w:.5f} {h:.5f}\n"
+    animal = ALL_CLASSES.index(animal_of(row["folder"]))
+    return "".join(f"{animal} {x + w / 2:.5f} {y + h / 2:.5f} {w:.5f} {h:.5f}\n"
                    for x, y, w, h in json.loads(row["boxes"] or "[]"))
 
 

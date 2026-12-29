@@ -12,6 +12,9 @@ class LabelsTest(unittest.TestCase):
         self.assertEqual(set(DEFAULT_WATCH) & NEVER_REPORT, set())
         self.assertIn("coyote", DEFAULT_WATCH)
 
+    def test_livestock_the_model_can_name_is_never_reported(self):
+        self.assertLessEqual({"cattle", "sheep", "goat", "dog", "cat"}, NEVER_REPORT)
+
     def test_livestock_and_people_are_refused_even_if_requested(self):
         allowed, refused = watch_list(["coyote", "Sheep", "dog", "person", "fox"])
         self.assertEqual(allowed, {"coyote", "fox"})

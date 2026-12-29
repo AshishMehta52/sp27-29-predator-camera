@@ -159,9 +159,11 @@ about 13,000 photos (about 15 GB to download, 2.3 GB once shrunk), all taken in 
 - **More places:** training now has coyotes from 479 cameras instead of 30.
 - **Visits:** a visit is one animal passing the camera, often several photos. Validation and test
   keep all photos of a visit (at most 4), so `evaluate.py` can also report results per visit.
-- **Boxes:** for Washington and California, [MegaDetector](https://github.com/agentmorris/MegaDetector)
+- **Boxes:** for Washington, California, sheep and goats, [MegaDetector](https://github.com/agentmorris/MegaDetector)
   (an animal finder) drew the boxes; the species is the dataset's own label. We checked a sample by eye.
-- **Livestock has no boxes.** That tells the model nothing in the photo is an animal it should report.
+- **Cattle, sheep and goats are animals of their own**, so the model learns to tell a cow from a bear.
+  They are never reported. (For the second and third models livestock had no boxes, which only
+  says "nothing here". The third model then called some cows bears and hogs, see Results.)
 - **Split by camera**, and by photographer for iNaturalist, so nothing is shared between splits.
 
 Limits: sheep and goats were photographed by people, mostly by day and close up, not by trail
@@ -213,11 +215,11 @@ Training needs an NVIDIA GPU, so we use a free one from Google Colab:
    (it must be pushed to GitHub first).
 2. Choose **Runtime > Change runtime type > T4 GPU**.
 3. Run the cells from top to bottom. The last one downloads `predators-results.zip`.
-4. Save the `predators.pt` in it in `detection\models\`, next to the coyote models. Git ignores model files, so share it another way.
+4. Save the `predators-livestock.pt` in it in `detection\models\`, next to the coyote models. Git ignores model files, so share it another way.
 5. Try it, now without `--rename`:
 
 ```
-python detection\detect.py --source photo.jpg --model detection\models\predators.pt
+python detection\detect.py --source photo.jpg --model detection\models\predators-livestock.pt
 ```
 
 How it works: `train.py` starts from the stock model, which already knows general shapes, and
@@ -313,6 +315,38 @@ alert. This is where the second model stands. It knows only coyotes, foxes, bobc
 python detection\evaluate.py C:\Users\<you>\datasets\predator-camera\american\test --target predators --model detection\models\coyote-american.pt
 ```
 
+**The third model** (`predators`: `yolo11s`, 14 animals, 60 epochs, best at epoch 49) learned all ten
+predators. It reaches the first half of the goal but **not the second: it mistakes too many cows for
+predators.** We chose confidence 0.55 on the validation photos before looking at the test photos:
+
+| Per visit, test photos | Second model, 0.5 | Third model, 0.55 | Named correctly |
+|---|---|---|---|
+| Wolf | 90.7% | **96.6%** (114 of 118) | 79.7% |
+| Fox | 85.0% | **96.2%** (77 of 80) | 82.5% |
+| Mountain lion | 77.0% | **96.0%** (96 of 100) | 85.0% |
+| Bear | 28.6% | **94.0%** (79 of 84) | 94.0% |
+| Coyote | 91.8% | **92.7%** (510 of 550) | 87.1% |
+| Raccoon | 87.3% | **88.6%** (70 of 79) | 78.5% |
+| Bobcat | 81.2% | **86.2%** (69 of 80) | 67.5% |
+| Skunk | 47.9% | **81.2%** (39 of 48) | 79.2% |
+| Hog | 51.3% | **78.2%** (61 of 78) | 67.9% |
+| Opossum | 58.0% | **78.0%** (39 of 50) | 72.0% |
+| **All predators** | 79.5% | **91.1%** (1,154 of 1,267) | |
+| **False alarms** | **7.7%** (37 of 481) | 16.6% (80 of 481) | |
+| ...cattle at night | 9.5% (19 of 200) | 27.0% (54 of 200) | |
+| ...cattle, other cameras | 3.1% (2 of 65) | 18.5% (12 of 65) | |
+| ...goats / sheep | 0% / 3.4% | 1.1% / 1.1% | |
+| ...dogs | 32.5% (13 of 40) | 30.0% (12 of 40) | |
+
+- **What goes wrong:** at night it calls cows hogs, by day it calls black cows bears. Training had
+  livestock only as "nothing here", and only 68 of its 417 cattle photos were infrared.
+- **Why validation missed it:** it showed 4.3% false alarms, but only 5 of its cattle photos were infrared.
+- **A higher confidence doesn't fix it.** At 0.85 false alarms are 7.1%, but it catches only 75.7%. The
+  second model catches 78.1% with the same false alarms.
+- **So keep using `coyote-american.pt` for now.** The next model learns cattle, sheep and goats as
+  animals of their own, which are never reported. These test results led to that change, so the next
+  test result will be slightly less independent.
+
 ## Measuring accuracy (`evaluate.py`)
 
 The design report grades the model on detection accuracy and false-alarm rate.
@@ -375,7 +409,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Run the training notebook with all the animals and add the new model's results here.
-   Then get photos of sheep and goats at night, best from a real farm.
+1. Train again with cattle, sheep and goats as animals of their own and more cattle at night, to
+   bring false alarms down to 5%. Then get photos of sheep and goats at night, best from a real farm.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.
