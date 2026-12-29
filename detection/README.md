@@ -141,8 +141,8 @@ python detection\train\prepare_american.py --root C:\Users\<you>\datasets\predat
 ```
 
 Our first model learned coyotes from only 30 cameras and had never seen a farm animal. This adds
-about 13,700 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in the USA. First,
-6,812 photos of coyotes, foxes and livestock (`american_photos.csv`):
+about 14,200 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in the USA. First,
+7,354 photos of coyotes, foxes and livestock (`american_photos.csv`):
 
 | Photos (visits) | Training | Validation | Test |
 |---|---|---|---|
@@ -150,7 +150,7 @@ about 13,700 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in 
 | Coyotes, California | 667 | 54 (25) | 151 (60) |
 | Coyotes, Southwest (more of the first set) | 200 | 461 (200) | 904 (400) |
 | Foxes, California | 168 | 33 (15) | 93 (40) |
-| Cattle, Washington | 850 | 292 (75) | 197 (50) |
+| Cattle, Washington | 1,300 | 384 (98) | 197 (50) |
 | Cattle, California | 67 | - | 38 (15) |
 | Cattle at night, Southwest | - | - | 200 |
 | Sheep, across the USA | 452 | 42 | 87 |
@@ -164,9 +164,10 @@ about 13,700 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in 
 - **Cattle, sheep and goats are animals of their own**, so the model learns to tell a cow from a bear.
   They are never reported. (For the second and third models livestock had no boxes, which only
   says "nothing here". The third model then called some cows bears and hogs, see Results.)
-- **More cattle from evening to early morning:** after the third model called cows hogs at night, we added
-  734 Washington photos taken between 7 pm and 6 am. Summer evenings are still light there, so only
-  245 of them are infrared. In total 201 of 917 training and 73 of 292 validation cattle photos are.
+- **More cattle at night:** the third model called cows hogs at night, so we added 1,276 Washington
+  photos. The first 734 were taken from 7 pm to 6 am, but summer evenings are still light there and
+  only 245 are infrared. The other 542 are from 9 pm to 4 am, and 423 are infrared. In total 568 of
+  1,367 training and 129 of 384 validation cattle photos are infrared.
 - **Split by camera**, and by photographer for iNaturalist, so nothing is shared between splits.
 
 Limits: sheep and goats were photographed by people, mostly by day and close up, not by trail

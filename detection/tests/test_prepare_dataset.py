@@ -135,9 +135,9 @@ class PrepareDatasetTest(unittest.TestCase):
         read = lambda path: boxes if "boxes" in path.name else labels
         with mock.patch("build_american_list.read_json", read), \
              mock.patch("build_american_list.split_groups", lambda groups, rng: {"cam": "train"}):
-            rows = night_cattle(Path("."), [], wanted={"train": 10})
+            rows = night_cattle(Path("."), [], 19, 6, {"train": 10})
             self.assertEqual({r["url"].split("/")[-1] for r in rows}, {"night.jpg", "early.jpg"})
-            self.assertEqual(night_cattle(Path("."), rows, wanted={"train": 10}), [])
+            self.assertEqual(night_cattle(Path("."), rows, 19, 6, {"train": 10}), [])
 
     def test_split_groups_puts_most_cameras_in_training(self):
         n = Counter(split_groups(range(1000), random.Random(1)).values())

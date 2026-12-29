@@ -9,8 +9,9 @@ It is kept to show how the photos were chosen. prepare_american.py downloads the
 "select" picks the photos and needs wsu-lynx.zip, wsu-lynx-boxes.zip and felidae.zip in
 labels/ (links below). "boxes" downloads them and draws the missing boxes with MegaDetector,
 an animal finder that says WHERE an animal is; the species comes from the dataset's own label.
-"night" adds more Washington cattle from between 7 pm and 6 am. We ran it once, after the third
-model called cows hogs at night. Summer evenings are still light there, so only a third are infrared.
+"night" adds more Washington cattle, because the third model called cows hogs at night. The first
+round took photos from 7 pm to 6 am, but summer evenings are still light there and only a third were
+infrared. So a second round took photos from 9 pm to 4 am. Run it once, on a fresh "select" list.
 
 Rules, as in prepare_dataset.py: splits are by camera, training gets one photo per visit, and
 photos are spread over cameras. Validation and test get every photo of a visit.
@@ -52,7 +53,8 @@ FELIDAE = {"coyote-felidae": ("coyote", 700, 25, 60), "fox-felidae": ("gray fox"
 INAT = {"sheep-inat": ("Ovis aries", 550, 50, 100), "goat-inat": ("Capra hircus", 550, 50, 100)}
 CALTECH_EXTRA = 200  # few: the visits left over come from only 2 cameras
 NIGHT_COWS = 200
-MORE_CATTLE = {"train": 500, "val": 60}  # visits added by "night"
+# "night": from hour, to hour, visits wanted
+NIGHT_ROUNDS = [(19, 6, {"train": 500, "val": 60}), (21, 4, {"train": 450, "val": 40})]
 
 
 def split_groups(groups, rng, test=0.2, val=0.1):
@@ -169,7 +171,7 @@ def wsu(root, rng):
     return rows
 
 
-def night_cattle(root, old, first=19, last=6, wanted=MORE_CATTLE):
+def night_cattle(root, old, first, last, wanted):
     """More Washington cattle photographed from hour `first` to hour `last`, from visits not in `old`."""
     rng, used, rows = random.Random(29), {r["visit"] for r in old}, []
     found = {im["file"]: [(d["conf"], d["bbox"]) for d in im.get("detections") or [] if d["category"] == "1"]
@@ -298,8 +300,10 @@ def main(argv=None):
         return draw_boxes(root, args.max_gb, root / "tools" / "md_v1000.0.0-sorrel.pt")
     if args.step == "night":
         with open(LIST, encoding="utf-8", newline="") as f:
-            old = list(csv.DictReader(f))
-        return save(old + night_cattle(root, old))
+            rows = list(csv.DictReader(f))
+        for first, last, wanted in NIGHT_ROUNDS:
+            rows += night_cattle(root, rows, first, last, wanted)
+        return save(rows)
     rows = []
     for source in (caltech, wsu, felidae, inaturalist):
         new = source(root, random.Random(29))
