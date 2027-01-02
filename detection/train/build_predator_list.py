@@ -8,6 +8,12 @@ some extra ones that were already downloaded.
 
     python detection/train/build_predator_list.py --root <dataset folder> select
     python detection/train/build_predator_list.py --root <dataset folder> boxes
+    python detection/train/build_predator_list.py --root <dataset folder> cattle
+
+"cattle" adds cattle from NACTI and Idaho to american_photos.csv. The fourth model still called night
+cows hogs. Most hog photos come from NACTI, but no cattle did, so it may have learned the look of those
+cameras instead of the animal. Most of the new photos are from 9 pm to 4 am, when it is really dark.
+Run it once; build_american_list.py "boxes" then downloads them.
 
 "select" needs these label files in labels/, all from https://lila.science/datasets :
 - wsu-lynx.zip, wsu-lynx-boxes.zip (Washington) and felidae.zip (California)
@@ -26,7 +32,9 @@ import random
 import re
 import sys
 import urllib.parse
+import urllib.request
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from build_american_list import (MAYBE, SURE, UNKNOWN, add_visits, draw_boxes, make_rows, only_label, read_json, save,
@@ -59,6 +67,11 @@ WANTED = {
               "skunk": (["striped skunk"], 80, 0, 0)},
 }
 MOST_PHOTOS = 3  # per validation or test visit
+# source: the dataset's name for cattle, then split: (visits in the dark, other visits)
+CATTLE = {"nacti": ("bos taurus", {"train": (700, 360), "val": (50, 30), "test": (90, 50)}),
+          "idaho": ("cattle", {"train": (100, 60), "val": (0, 0), "test": (28, 20)})}
+CATTLE_PHOTOS = 2  # per validation or test visit
+CATTLE_SAMPLE = 15  # NACTI photos to check per dark one wanted: few are from the dark
 FILES = {"wsu": "wsu-lynx.zip", "felidae": "felidae.zip", "idaho": "idaho-camera-traps.json.zip",
          "ammonitor": "ammonitor-camera-traps.zip", "nacti": "nacti_metadata.1.14.json.zip",
          "oregon": "oregon_critters.zip", "ena24": "ena24_public.json"}
@@ -159,9 +172,61 @@ def choose(root, source, used):
     return rows
 
 
+def is_dark(hour):
+    """9 pm to 4 am: dark all year, so the camera uses infrared."""
+    return hour >= 21 or hour < 4
+
+
+def hour_taken(url):
+    """The hour from the start of the photo file (its EXIF data), without downloading the photo."""
+    request = urllib.request.Request(url, headers={"Range": "bytes=0-8191"})
+    try:
+        with urllib.request.urlopen(request, timeout=20) as reply:
+            found = re.search(rb"\d{4}:\d\d:\d\d (\d\d):\d\d:\d\d", reply.read(8192))
+    except OSError:
+        return None
+    return int(found[1]) if found else None
+
+
+def more_cattle(root, source, used):
+    """Cattle rows for one source, with the same cameras per split as choose()."""
+    name, wanted = CATTLE[source]
+    images = only_label(read_json(root / "labels" / FILES[source]))
+    cameras = split_groups([im["location"] for v in images.values() for im in v], random.Random(29))
+    cows, rng, rows = images[name], random.Random(29), []
+    if source == "nacti":
+        number_visits(cows)
+    cows = [im for im in cows if visit_name(source, im) not in used]
+
+    def url(im):
+        return f"{BASE}/{PHOTOS[source]}" + urllib.parse.quote(im["file_name"])
+
+    for split, (dark, other) in wanted.items():
+        pool = [im for im in cows if cameras[im["location"]] == split]
+        if source == "nacti":  # its labels have no time, so read it from a sample of the photos
+            sample = pick(pool, CATTLE_SAMPLE * dark, rng)
+            with ThreadPoolExecutor(max_workers=32) as threads:
+                hours = dict(zip((im["id"] for im in sample), threads.map(hour_taken, map(url, sample))))
+        else:
+            sample = pool
+            hours = {im["id"]: int(im["datetime"][11:13]) for im in pool}
+        known = [im for im in sample if hours[im["id"]] is not None]
+        groups = ([im for im in known if is_dark(hours[im["id"]])], dark), \
+                 ([im for im in known if not is_dark(hours[im["id"]])], other)
+        for group, n in groups:
+            chosen = pick(group, n, rng)
+            if split != "train":  # also take the next photo of each visit
+                visits = {im["seq_id"] for im in chosen}
+                chosen = whole_visits([im for im in pool if im["seq_id"] in visits], n, rng, CATTLE_PHOTOS)
+            rows += make_rows(split, f"cattle-{source}", chosen, url, lambda im: UNKNOWN)
+    for r in rows:
+        r["camera"] = f"{source}-{r['camera']}"
+    return rows
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description="Choose photos of ten more predators.")
-    p.add_argument("step", choices=["select", "boxes"])
+    p.add_argument("step", choices=["select", "boxes", "cattle"])
     p.add_argument("--root", required=True, help="same folder as prepare_dataset.py")
     p.add_argument("--max-gb", type=float, default=9.8, help="stop downloading after this much")
     args = p.parse_args(argv)
@@ -169,7 +234,14 @@ def main(argv=None):
     if args.step == "boxes":
         return draw_boxes(root, args.max_gb, root / "tools" / "md_v1000.0.0-sorrel.pt", PREDATORS)
     with open(LIST, encoding="utf-8", newline="") as f:
-        used = {r["visit"] for r in csv.DictReader(f)}
+        livestock = list(csv.DictReader(f))
+    used = {r["visit"] for r in livestock}
+    if args.step == "cattle":
+        for source in CATTLE:
+            new = more_cattle(root, source, used)
+            print(f"{source}: {dict(Counter(r['split'] for r in new))} photos", flush=True)
+            livestock += new
+        return save(livestock)
     rows = []
     for source in WANTED:
         new = choose(root, source, used)

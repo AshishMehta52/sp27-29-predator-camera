@@ -11,7 +11,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "train"))
 from build_american_list import (add_visits, drop_blank_visits, keep_in_one_split, night_cattle,  # noqa: E402
                                  split_groups, whole_visits)
-from build_predator_list import number_visits  # noqa: E402
+from build_predator_list import is_dark, more_cattle, number_visits  # noqa: E402
 from prepare_american import ALL_CLASSES, LIST, PREDATORS, animal_of, data_yaml, label_text, rows_to_fetch  # noqa: E402
 from prepare_dataset import CLASSES, assign_cameras, empty_images, label_images, pick, yolo_line  # noqa: E402
 from prepare_livestock import livestock_images  # noqa: E402
@@ -143,6 +143,21 @@ class PrepareDatasetTest(unittest.TestCase):
             rows = night_cattle(Path("."), [], 19, 6, {"train": 10})
             self.assertEqual({r["url"].split("/")[-1] for r in rows}, {"night.jpg", "early.jpg"})
             self.assertEqual(night_cattle(Path("."), rows, 19, 6, {"train": 10}), [])
+
+    def test_more_cattle_takes_dark_photos_of_unused_visits(self):
+        self.assertEqual([h for h in range(24) if is_dark(h)], [0, 1, 2, 3, 21, 22, 23])
+        hours = {"night": 23, "day": 12, "evening": 20}
+        data = {"categories": [{"id": 1, "name": "cattle"}],
+                "annotations": [{"image_id": v, "category_id": 1} for v in hours],
+                "images": [{"id": v, "file_name": v + ".jpg", "location": "7", "seq_id": v,
+                            "datetime": f"2017-08-10 {h:02}:00:00"} for v, h in hours.items()]}
+        with mock.patch("build_predator_list.read_json", lambda path: data), \
+             mock.patch("build_predator_list.split_groups", lambda groups, rng: {"7": "train"}), \
+             mock.patch.dict("build_predator_list.CATTLE", {"idaho": ("cattle", {"train": (5, 0)})}):
+            rows = more_cattle(Path("."), "idaho", set())
+            self.assertEqual([(r["url"].split("/")[-1], r["folder"], r["camera"]) for r in rows],
+                             [("night.jpg", "cattle-idaho", "idaho-7")])
+            self.assertEqual(more_cattle(Path("."), "idaho", {rows[0]["visit"]}), [])
 
     def test_split_groups_puts_most_cameras_in_training(self):
         n = Counter(split_groups(range(1000), random.Random(1)).values())

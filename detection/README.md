@@ -140,12 +140,12 @@ G. Van Horn, P. Perona, "Recognition in Terra Incognita," ECCV 2018.
 python detection\train\prepare_american.py --root C:\Users\<you>\datasets\predator-camera
 ```
 
-Add `--skip-test` to leave out the 3,941 test photos until the final test. The Colab notebook does
+Add `--skip-test` to leave out the 4,284 test photos until the final test. The Colab notebook does
 this, so that more of the free GPU time goes to training.
 
 Our first model learned coyotes from only 30 cameras and had never seen a farm animal. This adds
-about 14,200 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in the USA. First,
-7,354 photos of coyotes, foxes and livestock (`american_photos.csv`):
+about 15,600 photos (about 17 GB to download, 2.5 GB once shrunk), all taken in the USA. First,
+8,737 photos of coyotes, foxes and livestock (`american_photos.csv`):
 
 | Photos (visits) | Training | Validation | Test |
 |---|---|---|---|
@@ -156,6 +156,8 @@ about 14,200 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in 
 | Cattle, Washington | 1,300 | 384 (98) | 197 (50) |
 | Cattle, California | 67 | - | 38 (15) |
 | Cattle at night, Southwest | - | - | 200 |
+| Cattle, Florida, California and Colorado (NACTI) | 773 | 141 (72) | 247 (129) |
+| Cattle, Idaho | 126 | - | 96 (48) |
 | Sheep, across the USA | 452 | 42 | 87 |
 | Goats, across the USA | 503 | 43 | 89 |
 
@@ -171,6 +173,13 @@ about 14,200 photos (about 16 GB to download, 2.3 GB once shrunk), all taken in 
   photos. The first 734 were taken from 7 pm to 6 am, but summer evenings are still light there and
   only 245 are infrared. The other 542 are from 9 pm to 4 am, and 423 are infrared. In total 568 of
   1,367 training and 129 of 384 validation cattle photos are infrared.
+- **Cattle from the hogs' cameras:** the fourth model learned which animals come from which photo source.
+  We showed it a sample of the new cattle before training on them: it called 203 of 258 NACTI night
+  cows hogs, and Idaho cows bears, wolves or mountain lions, the only Idaho animals it knew. So cattle
+  now come from both. Many are from 9 pm to 4 am, but most NACTI cameras use a white flash: only 68 of
+  the 773 NACTI and 83 of the 126 Idaho training photos are infrared.
+- **Still missing:** cattle from the Southwest in training. The only cameras with them are in
+  validation and test.
 - **Split by camera**, and by photographer for iNaturalist, so nothing is shared between splits.
 
 Limits: sheep and goats were photographed by people, mostly by day and close up, not by trail
@@ -178,7 +187,8 @@ cameras. **Sheep and goats at night are still untested.** A few labels are wrong
 
 Sources: Caltech Camera Traps; [WSU Lynx](https://lila.science/datasets/wsu-lynx) (Washington) and
 [Felidae Conservation Fund](https://lila.science/datasets/felidae-conservation-fund) (California), all
-CDLA-Permissive 1.0; [iNaturalist](https://www.inaturalist.org) (sheep and goats). Each iNaturalist
+CDLA-Permissive 1.0; NACTI and Idaho cattle as in the next section (the Idaho photos may not be sold);
+[iNaturalist](https://www.inaturalist.org) (sheep and goats). Each iNaturalist
 photographer is credited in `american_photos.csv`. Many of those photos allow **non-commercial use
 only**, so leave them out if this ever becomes a product.
 
@@ -222,11 +232,12 @@ Training needs an NVIDIA GPU, so we use a free one from Google Colab:
    (it must be pushed to GitHub first).
 2. Choose **Runtime > Change runtime type > T4 GPU**.
 3. Run the cells from top to bottom. The last one downloads `predators-results.zip`.
-4. Save the `predators-livestock.pt` in it in `detection\models\`, next to the coyote models. Git ignores model files, so share it another way.
+   To save GPU time, first upload our last model, `predators-livestock.pt`, as step 3 of the notebook says.
+4. Save the `predators-cattle.pt` in it in `detection\models\`, next to the coyote models. Git ignores model files, so share it another way.
 5. Try it, now without `--rename`:
 
 ```
-python detection\detect.py --source photo.jpg --model detection\models\predators-livestock.pt
+python detection\detect.py --source photo.jpg --model detection\models\predators-cattle.pt
 ```
 
 How it works: `train.py` starts from the stock model, which already knows general shapes, and
@@ -383,11 +394,12 @@ confidence 0.5 on the validation photos before looking at the test photos:
   but the second model then has 4.7%.
 - **Validation missed it again:** it showed 4.5% false alarms and 95.2% caught. Its night cattle are
   all from Washington, like most of the training ones.
-- **Probable cause, not proven:** most hog photos come from NACTI, which gave us no cattle. The model
-  may have learned the look of those cameras instead of the animal.
+- **Likely cause:** most hog photos come from NACTI, which gave us no cattle, so the model learned the
+  look of those photos instead of the animal (see "Cattle from the hogs' cameras" above).
 - **A higher confidence doesn't fix it.** At 0.85 it still has 9.4% false alarms and catches 74.2%, worse
   on both than the second model at 0.5.
-- **Next:** add cattle from NACTI and Idaho, and put cameras from both in validation and test too.
+- **Next:** the fifth model starts from this one and adds cattle from NACTI and Idaho. The test set now
+  has cattle from both too, so its false alarms are also reported without them, to compare with this table.
 
 ## Measuring accuracy (`evaluate.py`)
 
@@ -451,7 +463,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Train again with cattle from more places (NACTI and Idaho), to bring false alarms down to 5%. Then
+1. Train the fifth model, with cattle from NACTI and Idaho, to bring false alarms down to 5%. Then
    get photos of sheep and goats at night, best from a real farm.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.
