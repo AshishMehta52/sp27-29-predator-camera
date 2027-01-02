@@ -15,17 +15,21 @@ import org.springframework.web.bind.annotation.RestController;
 public class EventController {
     private final EventStore store;
     private final DescriptionService descriptions;
+    private final PhoneAlerts alerts;
 
-    public EventController(EventStore store, DescriptionService descriptions) {
+    public EventController(EventStore store, DescriptionService descriptions, PhoneAlerts alerts) {
         this.store = store;
         this.descriptions = descriptions;
+        this.alerts = alerts;
     }
 
     /** Called by the Pi when it confirms a detection. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public DetectionEvent create(@Valid @RequestBody DetectionEvent event) {
-        return store.save(event, descriptions.describe(event));
+        DetectionEvent saved = store.save(event, descriptions.describe(event));
+        alerts.send(saved);  // in the background
+        return saved;
     }
 
     /** Called by the app to show event history. */

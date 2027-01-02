@@ -455,8 +455,10 @@ Every round adds an event, so use a separate backend that you stop afterwards:
 
 ```
 cd backend
-mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081"
+mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081 --alerts.ntfy.topic="
 ```
+
+(The empty topic keeps the test events from being sent to your phone.)
 
 ```
 python detection\measure_latency.py --image coyote.jpg --model detection\models\coyote-american.pt --backend http://localhost:8081
@@ -475,7 +477,8 @@ is the middle value, with the slowest round in brackets:
 - **The deterrent's time is the model's time:** five frames in a row at about 85 ms each. The Pi will be
   slower, so this has to be measured again there. At 1 second per frame it would take about 5 seconds.
 - **The dashboard's time is mostly waiting:** it asks for news only every 5 seconds (`POLL_MS` in
-  `index.html`). Phone alerts can avoid that wait, because the backend can send them right away.
+  `index.html`). [Phone alerts](../app/README.md#phone-alerts) skip that wait: in five tests, ntfy delivered
+  them to a listening computer 0.04 to 0.4 seconds after the event was sent. A real phone is not measured yet.
 - **The dashboard downloads too much:** each request fetches every event with its photo, 4 MB for 50
   events. Fix that before asking more often or using it over a phone's mobile data.
 - **Not included:** the camera's own delay, waking up when the motion sensors fire, and the phone's

@@ -40,7 +40,7 @@ python detection/send_test_event.py
 
 and open http://localhost:8080/ in a browser to see it on the dashboard (the raw
 JSON is at http://localhost:8080/api/events). See [`app/README.md`](app/README.md)
-to open the dashboard on a phone.
+to open the dashboard on a phone and to turn on phone alerts.
 
 Run the backend tests with `mvn test` (or the test runner in IntelliJ).
 

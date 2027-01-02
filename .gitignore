@@ -29,6 +29,7 @@ app/.gradle/
 app/local.properties
 
 # Secrets: never commit these
+backend/local.properties
 .env
 *.key
 google-services.json
