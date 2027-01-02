@@ -13,6 +13,7 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `events.py` | Builds event JSON and sends it, queueing events while the backend is unreachable |
 | `evaluate.py` | Measures detection rate and false-alarm rate on a folder of test images |
 | `metrics.py` | The math behind those numbers (no third-party libraries) |
+| `measure_latency.py` | Measures the time from an animal appearing to the alert |
 | `train/prepare_dataset.py` | Downloads and prepares the coyote training, validation and test images |
 | `train/prepare_american.py` | Adds American photos of predators and livestock, for training and testing |
 | `train/american_photos.csv` | The list of coyote and livestock photos: address, split, boxes, and credit where needed |
@@ -22,7 +23,7 @@ It runs on a laptop now and will run on the Raspberry Pi later.
 | `train/train.py` | Trains our model from the stock one |
 | `train/train_colab.ipynb` | Notebook that downloads the photos, trains and measures the model on a free Google Colab GPU |
 | `send_test_event.py` | Sends one fake event, for testing the backend without a model |
-| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py` and the dataset scripts |
+| `tests/` | Unit tests for `confirm.py`, `events.py`, `labels.py`, `metrics.py`, `measure_latency.py` and the dataset scripts |
 
 ## Setup (once)
 
@@ -446,6 +447,40 @@ Tips for a fair test set:
 - These are single-image numbers. `detect.py` also needs 5 frames in a row, which
   cuts false alarms further on video.
 
+## Measuring the time to an alert (`measure_latency.py`)
+
+The design report also grades the time from detection to alert. This tool runs the real `detect.py`
+loop, but plays an empty scene and then a photo of an animal, so it knows when the animal "appeared".
+Every round adds an event, so use a separate backend that you stop afterwards:
+
+```
+cd backend
+mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8081"
+```
+
+```
+python detection\measure_latency.py --image coyote.jpg --model detection\models\coyote-american.pt --backend http://localhost:8081
+```
+
+Seconds after the animal appears, on a laptop (Intel i7-1165G7, no GPU), January 2, 2027. Each cell
+is the middle value, with the slowest round in brackets:
+
+| Setup | Rounds | Deterrent fires | Backend has the event | Dashboard has the event |
+|---|---|---|---|---|
+| **`coyote-american.pt`, 640 px, as it is now** | 20 | **0.43** (0.52) | **0.45** (0.53) | **2.9** (5.4) |
+| Same, dashboard asks every second | 12 | 0.51 (0.65) | 0.52 (0.67) | 1.1 (1.6) |
+| Same, 320 px | 8 | 0.20 (0.28) | 0.21 (0.29) | - |
+| Smaller model (`coyote.pt`), 640 px | 8 | 0.23 (0.28) | 0.25 (0.30) | - |
+
+- **The deterrent's time is the model's time:** five frames in a row at about 85 ms each. The Pi will be
+  slower, so this has to be measured again there. At 1 second per frame it would take about 5 seconds.
+- **The dashboard's time is mostly waiting:** it asks for news only every 5 seconds (`POLL_MS` in
+  `index.html`). Phone alerts can avoid that wait, because the backend can send them right away.
+- **The dashboard downloads too much:** each request fetches every event with its photo, 4 MB for 50
+  events. Fix that before asking more often or using it over a phone's mobile data.
+- **Not included:** the camera's own delay, waking up when the motion sensors fire, and the phone's
+  network. Smaller images may also miss more animals, so check accuracy before using 320 px.
+
 ## Known limitations
 
 - Sending blocks the frame loop while the backend is unreachable (a few seconds per
@@ -465,5 +500,5 @@ These need only plain Python, not the venv.
 
 1. Train the fifth model, with cattle from NACTI and Idaho, to bring false alarms down to 5%. Then
    get photos of sheep and goats at night, best from a real farm.
-2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
+2. Benchmark on the Pi 5: export the model to NCNN or ONNX, try `--imgsz 320` and run `measure_latency.py`.
 3. Replace `trigger_deterrent()` with real GPIO control.
