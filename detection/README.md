@@ -350,9 +350,44 @@ predators.** We chose confidence 0.55 on the validation photos before looking at
 - **Why validation missed it:** it showed 4.3% false alarms, but only 5 of its cattle photos were infrared.
 - **A higher confidence doesn't fix it.** At 0.85 false alarms are 7.1%, but it catches only 75.7%. The
   second model catches 78.1% with the same false alarms.
-- **So keep using `coyote-american.pt` for now.** The next model learns cattle, sheep and goats as
+- **So we kept using `coyote-american.pt`.** The next model learns cattle, sheep and goats as
   animals of their own, which are never reported. These test results led to that change, so the next
-  test result will be slightly less independent.
+  test result is slightly less independent.
+
+**The fourth model** (`predators-livestock`: `yolo11s`, 17 animals, January 2027) also learned cattle,
+sheep and goats, with more cattle at night. **It didn't fix the cows, so keep using
+`coyote-american.pt`.** We stopped at epoch 54 of 60 because nothing had beaten epoch 47, and chose
+confidence 0.5 on the validation photos before looking at the test photos:
+
+| Per visit, test photos | Second model, 0.5 | Fourth model, 0.5 | Named correctly |
+|---|---|---|---|
+| Wolf | 90.7% | **95.8%** (113 of 118) | 83.1% |
+| Bear | 28.6% | **94.0%** (79 of 84) | 94.0% |
+| Fox | 85.0% | **93.8%** (75 of 80) | 78.8% |
+| Coyote | 91.8% | **93.3%** (513 of 550) | 86.2% |
+| Mountain lion | 77.0% | **93.0%** (93 of 100) | 85.0% |
+| Raccoon | 87.3% | **91.1%** (72 of 79) | 82.3% |
+| Bobcat | 81.2% | **88.8%** (71 of 80) | 71.2% |
+| Skunk | 47.9% | **83.3%** (40 of 48) | 77.1% |
+| Opossum | 58.0% | **80.0%** (40 of 50) | 68.0% |
+| Hog | 51.3% | **79.5%** (62 of 78) | 67.9% |
+| **All predators** | 79.5% | **91.4%** (1,158 of 1,267) | |
+| **False alarms** | **7.7%** (37 of 481) | 17.5% (84 of 481) | |
+| ...cattle at night | 9.5% (19 of 200) | 31.0% (62 of 200) | |
+| ...cattle, other cameras | 3.1% (2 of 65) | 12.3% (8 of 65) | |
+| ...goats / sheep | 0% / 3.4% | 0% / 0% | |
+| ...dogs | 32.5% (13 of 40) | 35.0% (14 of 40) | |
+
+- **One camera causes most of it.** The 200 night cows come from only two cameras. One has 54 false
+  alarms in 100 photos (42 called hogs), the other 8 in 100. Without the first, false alarms are 7.9%,
+  but the second model then has 4.7%.
+- **Validation missed it again:** it showed 4.5% false alarms and 95.2% caught. Its night cattle are
+  all from Washington, like most of the training ones.
+- **Probable cause, not proven:** most hog photos come from NACTI, which gave us no cattle. The model
+  may have learned the look of those cameras instead of the animal.
+- **A higher confidence doesn't fix it.** At 0.85 it still has 9.4% false alarms and catches 74.2%, worse
+  on both than the second model at 0.5.
+- **Next:** add cattle from NACTI and Idaho, and put cameras from both in validation and test too.
 
 ## Measuring accuracy (`evaluate.py`)
 
@@ -416,7 +451,7 @@ These need only plain Python, not the venv.
 
 ## Next steps
 
-1. Train again with cattle, sheep and goats as animals of their own and more cattle at night, to
-   bring false alarms down to 5%. Then get photos of sheep and goats at night, best from a real farm.
+1. Train again with cattle from more places (NACTI and Idaho), to bring false alarms down to 5%. Then
+   get photos of sheep and goats at night, best from a real farm.
 2. Benchmark on the Pi 5: export the model to NCNN or ONNX and try `--imgsz 320`.
 3. Replace `trigger_deterrent()` with real GPIO control.
